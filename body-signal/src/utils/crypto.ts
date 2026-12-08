@@ -3,7 +3,7 @@
  * Uses PBKDF2 (100,000 iterations) with SHA-256 for key derivation.
  * Includes SHA-256 Medical Integrity Signatures & Encrypted Passphrase Backups.
  */
-import { isRecord } from './errors';
+import { isRecord } from './errors.ts';
 
 export const DEFAULT_PBKDF2_ITERATIONS = 100_000;
 const PBKDF2_ITERATIONS = DEFAULT_PBKDF2_ITERATIONS;

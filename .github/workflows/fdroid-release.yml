@@ -26,11 +26,11 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm ci
 
-      - name: Typecheck, lint & run data integrity tests
+      - name: Typecheck, lint & run unit/data integrity tests
         run: |
           npx tsc --noEmit
           npm run lint
-          npm run test:data
+          npm run test:unit
 
       - name: Build web assets
         run: npm run build

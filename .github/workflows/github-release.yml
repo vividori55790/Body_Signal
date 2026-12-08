@@ -71,7 +71,7 @@ jobs:
         run: |
           npm run lint
           npx tsc --noEmit
-          npm run test:data
+          npm run test:unit
 
       - name: Build web assets
         run: npm run build
