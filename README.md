@@ -67,10 +67,9 @@ Chronic and acute symptoms are hard to explain accurately during a brief doctor'
 
 - **1-Second Acute Pain Mode**: Big high-contrast SOS capture when severe pain strikes, even right from the quick widget.
 - **Interactive Body Map & PQRST Tracking**: Pinpoint front/back anatomical regions and record pain quality, radiation, triggers, relieving factors, red flags, and NRS `0–10` intensity.
-- **Medication & Post-Dose Relief Tracking**: Log analgesics/medications and follow-up effectiveness `1–2 hours` later.
-- **30-Second Clinical Briefing (Doctor View & SOAP EMR)**: Automatically groups symptoms by medical department (Orthopedics/Rehab, Neurology, Gastroenterology, Internal Medicine), flags Red Flag warnings, and formats copyable Standard & SOAP clinical notes.
-- **Encrypted Diagnostic & Insurance Vault**: Stores hospital receipts, X-ray/MRI photos, and lab results with automatic EXIF metadata stripping, AES-GCM 256 encryption, Grid/Feed views, and indemnity insurance claim deadline tracking.
-- **Optional On-Device AI Briefing**: Connects strictly to loopback endpoints (`localhost`, `127.0.0.1`, `[::1]`) or built-in device edge AI (`window.ai`) — external AI servers are blocked by security policy and strict CSP.
+- **Medication & Post-Dose Logging**: Log self-reported medications, stock counts, and follow-up symptom intensity changes `1–2 hours` later.
+- **Encrypted Diagnostic & Receipt Vault**: Stores hospital receipts, documents, and medical photos with automatic EXIF metadata stripping, AES-GCM 256 encryption, Grid/Feed views, and reference 3-year indemnity claim window tracking (based on individual receipt/visit date).
+- **Planned (`v4.0.0`, Currently Disabled in UI)**: Optional strictly on-device loopback AI note-formatting (`localhost` / `127.0.0.1` / `[::1]` / `window.ai`) and visit summary view are disabled under the Zero Dead-Control Gate until `v4.0.0`. External AI servers are blocked by security policy and strict CSP.
 
 ---
 
@@ -79,7 +78,7 @@ Chronic and acute symptoms are hard to explain accurately during a brief doctor'
 | Security Layer | Implementation |
 | :--- | :--- |
 | **Mandatory Access Control** | Mandatory 6-digit PIN setup on first launch; exponential lockout backoff & constant-time hash verification |
-| **Data-at-Rest Encryption** | AES-GCM 256 encryption via IndexedDB with non-extractable session key vault and SHA-256 payload integrity verification |
+| **Data-at-Rest Encryption** | AES-GCM 256 encryption via IndexedDB with non-extractable session key vault and local SHA-256 hash chain for accidental corruption / tamper detection (not a legal third-party TSA signature) |
 | **Encrypted Settings & 2FA** | User settings encrypted at rest; offline TOTP 2FA secret encrypted by PIN with replay protection and recovery codes |
 | **Android KeyStore & Biometrics** | Hardware-backed `AndroidKeyStore` with atomic key rotation and OS biometric/device-credential unlock |
 | **Auto-Lock & Privacy Screen** | 3-minute idle auto-lock; Android `FLAG_SECURE` screenshot/assistant blocking and instant Privacy Mask overlay |
@@ -87,13 +86,13 @@ Chronic and acute symptoms are hard to explain accurately during a brief doctor'
 | **Safe Backups & Exports** | Passphrase-encrypted AES-256 JSON backups with Zod schema validation; explicit plaintext warning & CSV formula-injection neutralization |
 | **Release Hardening** | Strict Content Security Policy (CSP) blocking external AI origins; Android R8 code shrinking and resource hardening |
 
-> Disclaimer: Body Signal is a personal health logging and clinical communication aid — **not** a medical device and **not** a substitute for professional medical diagnosis or emergency care.
+> Disclaimer: Body Signal is a **non-medical personal health record (PHR) vault** for self-logging and organizing personal records — **not** a medical device (SaMD) and **not** a substitute for professional medical diagnosis, treatment, or emergency care.
 
 ---
 
 ## Bilingual Support
 
-Body Signal automatically detects your system/browser language (`English` or `한국어`) on first launch and supports instant switching at any time in **Settings → Language**, including UI labels, anatomical terms, department triage summaries, SOAP notes, and security dialogs.
+Body Signal automatically detects your system/browser language (`English` or `한국어`) on first launch and supports instant switching at any time in **Settings → Language**, including UI labels, anatomical terms, medication/symptom presets, and security dialogs.
 
 ---
 
@@ -140,8 +139,9 @@ Run the automated security, storage, and E2E verification suites:
 cd body-signal
 node test/security_hardening_test.mjs
 node scripts/test-m3-security.mjs
-npm run test:data
+npm run test:unit
 npm run test:e2e
+node test/compliance_samd_guard_test.mjs
 ```
 
 ### Android APK (Capacitor + Gradle)

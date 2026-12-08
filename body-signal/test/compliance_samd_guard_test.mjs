@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+/**
+ * [L3] Static Compliance & SaMD Boundary Guard (C-01 ~ C-08)
+ * Fails with non-zero exit code if banned medical-device claims, unlaunched
+ * marketing wording, accessibility zoom blocks, insecure Browsable localhost
+ * intent filters, trademark default presets, or missing OSS notices reappear.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const APP_ROOT = path.resolve(__dirname, '..');
+const REPO_ROOT = path.resolve(APP_ROOT, '..');
+
+function readApp(relPath) {
+  return fs.readFileSync(path.join(APP_ROOT, relPath), 'utf8');
+}
+
+function readRepo(relPath) {
+  return fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+}
+
+const checks = [
+  {
+    name: '[C-06] index.html allows viewport zoom (>=200%) and omits global body select-none',
+    fn: () => {
+      const html = readApp('index.html');
+      assert.doesNotMatch(html, /user-scalable\s*=\s*no/i);
+      assert.doesNotMatch(html, /maximum-scale\s*=\s*1(\.0)?\b/i);
+      assert.doesNotMatch(html, /<body[^>]*\bselect-none\b/i);
+    },
+  },
+  {
+    name: '[C-07] AndroidManifest.xml removes unused https://localhost BROWSABLE intent-filter',
+    fn: () => {
+      const manifest = readApp('android/app/src/main/AndroidManifest.xml');
+      assert.doesNotMatch(
+        manifest,
+        /<data\s+[^>]*android:scheme="https"[^>]*android:host="localhost"/i
+      );
+    },
+  },
+  {
+    name: '[C-02] public/THIRD_PARTY_NOTICES.txt exists with GPL-3.0-only & AndroidX notices, wired in Settings',
+    fn: () => {
+      const noticesPath = path.join(APP_ROOT, 'public/THIRD_PARTY_NOTICES.txt');
+      assert.equal(fs.existsSync(noticesPath), true, 'THIRD_PARTY_NOTICES.txt must exist');
+      const notices = fs.readFileSync(noticesPath, 'utf8');
+      assert.ok(notices.length > 5000, 'THIRD_PARTY_NOTICES.txt must contain bundled dependency notices');
+      assert.match(notices, /GPL-3\.0-only/);
+      assert.match(notices, /Apache-2\.0/);
+      assert.match(notices, /AndroidX/i);
+      assert.match(notices, /https:\/\/github\.com\/vividori55790\/Body_Signal/);
+
+      const settingsSrc = readApp('src/pages/Settings.tsx');
+      assert.match(settingsSrc, /THIRD_PARTY_NOTICES\.txt/);
+      assert.match(settingsSrc, /GPL-3\.0-only/);
+    },
+  },
+  {
+    name: '[C-08] Default medication presets use generic ingredient name (Acetaminophen) instead of trademark Tylenol',
+    fn: () => {
+      const healthTypes = readApp('src/types/health.ts');
+      const presetBlock = healthTypes.match(/export const DEFAULT_MEDICATION_PRESETS = \[[\s\S]*?\];/);
+      assert.ok(presetBlock, 'DEFAULT_MEDICATION_PRESETS must exist');
+      assert.doesNotMatch(presetBlock[0], /타이레놀|Tylenol/i);
+      assert.match(presetBlock[0], /아세트아미노펜/);
+
+      const acuteSrc = readApp('src/components/AcutePainMode.tsx');
+      assert.doesNotMatch(acuteSrc, /타이레놀|Tylenol/i);
+
+      const quickSrc = readApp('src/components/QuickPainLogger.tsx');
+      const quickMedsLine = quickSrc.match(/const QUICK_MEDS = \[[^\]]+\]/);
+      assert.ok(quickMedsLine, 'QUICK_MEDS must exist');
+      assert.doesNotMatch(quickMedsLine[0], /타이레놀|Tylenol/i);
+      assert.match(quickMedsLine[0], /아세트아미노펜/);
+    },
+  },
+  {
+    name: '[C-01/C-03] Active UI & store metadata do not advertise deferred briefing/EMR/SOAP as active features',
+    fn: () => {
+      const trustBadge = readApp('src/components/TrustBadge.tsx');
+      assert.doesNotMatch(trustBadge, /30-Sec Doctor Briefing|30초 요약|EMR 복사/i);
+      assert.match(trustBadge, /SHA-256 해시 체인/);
+
+      const readme = readRepo('README.md');
+      assert.doesNotMatch(readme, /30-Second Clinical Briefing \(Doctor View & SOAP EMR\)/i);
+      assert.match(readme, /non-medical personal health record \(PHR\) vault/i);
+
+      const enDesc = readRepo('fastlane/metadata/android/en-US/full_description.txt');
+      assert.doesNotMatch(enDesc, /30-second clinical briefing/i);
+      assert.match(enDesc, /non-medical/i);
+
+      const koDesc = readRepo('fastlane/metadata/android/ko-KR/full_description.txt');
+      assert.doesNotMatch(koDesc, /30초 만에 보여주는|임상 요약 브리핑/);
+      assert.match(koDesc, /비의료기기/);
+
+      const fdroidYml = readApp('fdroid/metadata/com.bodysignal.app.yml');
+      assert.doesNotMatch(fdroidYml, /30-second clinical briefings/i);
+      assert.match(fdroidYml, /non-medical personal health record/i);
+    },
+  },
+  {
+    name: '[C-04] insurance.ts rejects invalid dates (no D-1095 fallback) and DiagnosticsPage avoids claim-deferral nudges',
+    fn: () => {
+      const insSrc = readApp('src/utils/insurance.ts');
+      assert.match(insSrc, /invalid_date/);
+      assert.doesNotMatch(insSrc, /defer claiming as late as possible/i);
+
+      const diagSrc = readApp('src/pages/DiagnosticsPage.tsx');
+      assert.doesNotMatch(diagSrc, /가능한 한 늦게 청구/);
+      assert.match(diagSrc, /진료·영수증 수납일/);
+    },
+  },
+  {
+    name: '[C-05] PRIVACY.md distinguishes APK vs Web PWA CDN logs and TERMS.md declares non-SaMD status',
+    fn: () => {
+      const privacy = readApp('PRIVACY.md');
+      assert.match(privacy, /Android 네이티브 APK/);
+      assert.match(privacy, /Web PWA/);
+      assert.match(privacy, /GitHub Pages|Fastly/);
+
+      const terms = readApp('TERMS.md');
+      assert.match(terms, /디지털의료제품법/);
+      assert.match(terms, /비의료기기/);
+    },
+  },
+  {
+    name: '[C-01] Active UI pages contain none of the 4 SaMD Hard Ban phrases',
+    fn: () => {
+      const activeUiFiles = [
+        'src/pages/Dashboard.tsx',
+        'src/pages/EntryForm.tsx',
+        'src/pages/History.tsx',
+        'src/pages/ConditionDetail.tsx',
+        'src/pages/StatsPage.tsx',
+        'src/pages/DiagnosticsPage.tsx',
+        'src/components/TrustBadge.tsx',
+      ];
+      const hardBanPatterns = [
+        /처방약 복용 지속 여부/,
+        /증량\/변경 평가/,
+        /titration\s*\/\s*regimen adjustment/i,
+        /감별진단/,
+        /약효 입증/,
+        /완치 판정 근거/,
+      ];
+      for (const relPath of activeUiFiles) {
+        const src = readApp(relPath);
+        for (const pattern of hardBanPatterns) {
+          assert.doesNotMatch(src, pattern, `Hard Ban pattern ${pattern} found in ${relPath}`);
+        }
+      }
+    },
+  },
+];
+
+let passed = 0;
+for (const check of checks) {
+  check.fn();
+  passed += 1;
+  console.log(`  ✓ ${check.name}`);
+}
+
+console.log(`\n[L3] Compliance & SaMD Guard: ${passed}/${checks.length} PASSED`);

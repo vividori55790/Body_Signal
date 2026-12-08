@@ -320,6 +320,8 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
         return 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800';
       case 'soon':
         return 'bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800';
+      case 'invalid_date':
+        return 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700';
       default:
         return 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800';
     }
@@ -505,7 +507,13 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                       {record.diagnosisDate} {record.hospitalName ? `· ${record.hospitalName}` : ''}
                     </p>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                      {isEn ? `File by: ~${insurance.recommendedLatestDate}` : `추천 청구: ~${insurance.recommendedLatestDate}`}
+                      {insurance.urgency === 'invalid_date'
+                        ? isEn
+                          ? 'Verify receipt/visit date'
+                          : '진료·수납일 확인 필요'
+                        : isEn
+                        ? `Ref. deadline: ~${insurance.deadlineDate}`
+                        : `참고 예상 시효: ~${insurance.deadlineDate}`}
                     </p>
                   </div>
                   <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800">
@@ -577,7 +585,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-slate-400">
                     <span className="flex items-center gap-1">
-                      <Calendar size={12} /> {isEn ? 'Date' : '진단일'} {record.diagnosisDate}
+                      <Calendar size={12} /> {isEn ? 'Visit / Receipt' : '진료·수납일'} {record.diagnosisDate}
                     </span>
                     {record.hospitalName && (
                       <span className="flex items-center gap-1">
@@ -622,14 +630,22 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                 <div className="space-y-0.5">
                   <p className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
                     <Clock size={12} className="text-emerald-500" />
-                    {isEn
-                      ? `Statutory Deadline: ${insurance.deadlineDate} (${record.claimDeadlineYears || 3}y)`
-                      : `법정 청구 마감: ${insurance.deadlineDate} (${record.claimDeadlineYears || 3}년)`}
+                    {insurance.urgency === 'invalid_date'
+                      ? isEn
+                        ? 'Unable to estimate deadline — check visit/receipt date'
+                        : '시효 계산 불가 — 진료·영수증 수납일을 확인하세요'
+                      : isEn
+                      ? `Reference Claim Window: ${insurance.deadlineDate} (${record.claimDeadlineYears || 3}y)`
+                      : `참고용 예상 시효: ${insurance.deadlineDate} (${record.claimDeadlineYears || 3}년 · 수납일 기준)`}
                   </p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                    {isEn ? 'Safe latest claim date: ' : '가능한 한 늦게 청구 시 안전 권고일: '}
-                    <strong className="text-slate-700 dark:text-slate-200">{insurance.recommendedLatestDate}</strong>
-                  </p>
+                  {insurance.urgency !== 'invalid_date' && insurance.recommendedLatestDate && (
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      {isEn
+                        ? '14-day reference buffer (varies by policy & individual receipt date): '
+                        : '참고용 14일 전 기준일 (약관·개별 영수증 수납일별 상이): '}
+                      <strong className="text-slate-700 dark:text-slate-200">{insurance.recommendedLatestDate}</strong>
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -752,7 +768,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
-                  {isEn ? 'Diagnosis Date' : '진단일자'}
+                  {isEn ? 'Visit / Receipt Date' : '진료·영수증 수납일'}
                 </label>
                 <input
                   ref={diagnosisDateRef}

@@ -374,7 +374,7 @@ export const DEFAULT_LOCAL_LLM_CONFIG: LocalLlmConfig = {
 };
 
 export const DEFAULT_MEDICATION_PRESETS = [
-  { id: '1', name: '타이레놀', dosage: '500mg', isActive: true },
+  { id: '1', name: '아세트아미노펜', dosage: '500mg', isActive: true },
   { id: '2', name: '이부프로펜', dosage: '400mg', isActive: true },
   { id: '3', name: '소염진통제', isActive: true },
   { id: '4', name: '근이완제', isActive: true },
