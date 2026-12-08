@@ -321,7 +321,8 @@ const tests = [
       const storageSrc = read('src/utils/storage.ts');
       assert.match(storageSrc, /localStorage\.removeItem\(LEGACY_STORAGE_KEY\)/);
       assert.match(storageSrc, /encryptWithDeviceKey\(JSON\.stringify\(settings\),\s*deviceKey\)/);
-      assert.match(storageSrc, /decryptWithDeviceKey\(stored as EncryptedPackage,\s*deviceKey\)/);
+      assert.match(storageSrc, /isEncryptedPackage\(stored\)/);
+      assert.match(storageSrc, /decryptWithDeviceKey\(stored,\s*deviceKey\)/);
 
       const totpSrc = read('src/utils/totp.ts');
       assert.match(totpSrc, /TOTP_MAX_ATTEMPTS\s*=\s*5/);

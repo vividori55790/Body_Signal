@@ -1,7 +1,7 @@
 // Local LLM (Ollama, LM Studio, LocalAI, vLLM, etc.) Integration Utility
 // Connects to local OpenAI-compatible endpoints to generate private clinical summaries
 // with real-time token streaming and interactive clinical Q&A support.
-import { getErrorMessage, isRecord } from './errors';
+import { getErrorMessage, isRecord } from './errors.ts';
 
 interface BuiltinLanguageModelSession {
   promptStreaming: (prompt: string) => AsyncIterable<string>;

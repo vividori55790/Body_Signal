@@ -33,8 +33,8 @@ jobs:
           npx tsc --noEmit
           npm run lint
 
-      - name: Run data integrity tests
-        run: npm run test:data
+      - name: Run unit & data integrity tests
+        run: npm run test:unit
 
       - name: Build web app
         run: npm run build
