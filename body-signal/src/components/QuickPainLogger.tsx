@@ -34,8 +34,9 @@ const BODY_PART_EN_MAP: Record<string, string> = {
   '발목/발': 'Ankle / Foot',
 };
 
-const QUICK_MEDS = ['타이레놀', '소염진통제', '처방약', '근이완제'];
+const QUICK_MEDS = ['아세트아미노펜', '소염진통제', '처방약', '근이완제'];
 const QUICK_MED_EN_MAP: Record<string, string> = {
+  아세트아미노펜: 'Acetaminophen',
   타이레놀: 'Tylenol',
   소염진통제: 'NSAID',
   처방약: 'Rx Med',

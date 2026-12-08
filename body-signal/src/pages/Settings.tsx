@@ -147,6 +147,9 @@ export const SettingsPage: React.FC = () => {
   // Encrypted Backup Modal State
   const [backupModalMode, setBackupModalMode] = useState<'export' | 'importDecrypt' | 'importPreview' | null>(null);
   const [showDisclaimerModal, setShowDisclaimerModal] = useState(false);
+  const [showLicenseModal, setShowLicenseModal] = useState(false);
+  const [licenseNoticesText, setLicenseNoticesText] = useState<string>('');
+  const [licenseNoticesLoading, setLicenseNoticesLoading] = useState(false);
   const [backupPassphrase, setBackupPassphrase] = useState('');
   const [backupPassphraseConfirm, setBackupPassphraseConfirm] = useState('');
   const [backupError, setBackupError] = useState('');
@@ -165,7 +168,16 @@ export const SettingsPage: React.FC = () => {
 
   // Lock background scroll whenever any modal is open
   useEffect(() => {
-    if (!totpModalOpen && !backupModalMode && !totpDisableModalOpen && !osRecoveryPinModal && !csvWarningModalOpen) return;
+    if (
+      !totpModalOpen &&
+      !backupModalMode &&
+      !totpDisableModalOpen &&
+      !osRecoveryPinModal &&
+      !csvWarningModalOpen &&
+      !showLicenseModal
+    ) {
+      return;
+    }
     const prevBody = document.body.style.overflow;
     const prevHtml = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -174,7 +186,31 @@ export const SettingsPage: React.FC = () => {
       document.body.style.overflow = prevBody;
       document.documentElement.style.overflow = prevHtml;
     };
-  }, [totpModalOpen, backupModalMode, totpDisableModalOpen, osRecoveryPinModal, csvWarningModalOpen]);
+  }, [totpModalOpen, backupModalMode, totpDisableModalOpen, osRecoveryPinModal, csvWarningModalOpen, showLicenseModal]);
+
+  const handleOpenLicenseModal = async () => {
+    triggerHaptic();
+    setShowLicenseModal(true);
+    if (licenseNoticesText) return;
+    setLicenseNoticesLoading(true);
+    try {
+      const res = await fetch('./THIRD_PARTY_NOTICES.txt');
+      if (res.ok) {
+        const text = await res.text();
+        setLicenseNoticesText(text);
+      } else {
+        setLicenseNoticesText(
+          'Body Signal is licensed under GPL-3.0-only.\nCorresponding Source: https://github.com/vividori55790/Body_Signal'
+        );
+      }
+    } catch {
+      setLicenseNoticesText(
+        'Body Signal is licensed under GPL-3.0-only.\nCorresponding Source: https://github.com/vividori55790/Body_Signal'
+      );
+    } finally {
+      setLicenseNoticesLoading(false);
+    }
+  };
 
   const isEn = resolvedLanguage === 'en';
   const showToast = (msg: string) => {
@@ -1017,7 +1053,7 @@ export const SettingsPage: React.FC = () => {
             <div className="flex gap-2">
               <input
                 type="text"
-                placeholder={isEn ? 'Medication (e.g., Ibuprofen 400mg)' : '약물명 (예: 타이레놀 500mg)'}
+                placeholder={isEn ? 'Medication (e.g., Acetaminophen 500mg)' : '약물명 (예: 아세트아미노펜 500mg)'}
                 value={newMedName}
                 onChange={(e) => setNewMedName(e.target.value)}
                 className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2 text-xs"
@@ -1803,17 +1839,93 @@ export const SettingsPage: React.FC = () => {
         />
       )}
 
+      {showLicenseModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={isEn ? 'Open Source Licenses & GPLv3 Source' : '오픈소스 라이선스 및 GPLv3 원시코드 안내'}
+            onClick={() => setShowLicenseModal(false)}
+            className="fixed inset-0 z-[9998] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-3 max-h-[85vh] flex flex-col"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <Shield size={18} className="text-teal-600 dark:text-teal-400" />
+                  <h3 className="font-bold text-sm">
+                    {isEn ? 'Open Source Licenses & GPLv3 Source' : '오픈소스 라이선스 및 GPLv3 원시코드 안내'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLicenseModal(false)}
+                  aria-label={isEn ? 'Close' : '닫기'}
+                  className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] space-y-1 text-slate-600 dark:text-slate-300">
+                <p className="font-bold text-slate-800 dark:text-slate-100">
+                  GNU General Public License v3.0 only (GPL-3.0-only)
+                </p>
+                <p>
+                  {isEn
+                    ? 'Corresponding Source (GPLv3 §6): '
+                    : '대응 원시코드 저장소 (GPLv3 제6조): '}
+                  <a
+                    href="https://github.com/vividori55790/Body_Signal"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline text-teal-600 dark:text-teal-400 break-all"
+                  >
+                    https://github.com/vividori55790/Body_Signal
+                  </a>
+                </p>
+              </div>
+              <pre className="flex-1 overflow-y-auto rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 text-[10px] leading-relaxed whitespace-pre-wrap font-mono text-slate-700 dark:text-slate-300">
+                {licenseNoticesLoading
+                  ? isEn
+                    ? 'Loading third-party notices...'
+                    : '서드파티 라이선스 고지를 불러오는 중...'
+                  : licenseNoticesText}
+              </pre>
+              <button
+                type="button"
+                onClick={() => setShowLicenseModal(false)}
+                className="w-full py-2.5 rounded-xl bg-teal-700 text-white font-bold text-xs"
+              >
+                {isEn ? 'Close' : '닫기'}
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+
       <div className="text-center pt-2 space-y-2">
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic();
-            setShowDisclaimerModal(true);
-          }}
-          className="text-[11px] font-bold text-slate-500 hover:text-teal-600 dark:text-slate-400 underline underline-offset-2"
-        >
-          {isEn ? 'View Disclaimer & Terms' : '면책조항 및 이용 안내 보기'}
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic();
+              setShowDisclaimerModal(true);
+            }}
+            className="text-[11px] font-bold text-slate-500 hover:text-teal-600 dark:text-slate-400 underline underline-offset-2"
+          >
+            {isEn ? 'View Disclaimer & Terms' : '면책조항 및 이용 안내 보기'}
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenLicenseModal}
+            className="text-[11px] font-bold text-slate-500 hover:text-teal-600 dark:text-slate-400 underline underline-offset-2"
+          >
+            {isEn ? 'Open Source Licenses (GPLv3)' : '오픈소스 라이선스 (GPLv3)'}
+          </button>
+        </div>
         <div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-200/60 dark:bg-slate-800 text-[10px] font-bold text-slate-500">
             <Shield size={12} className="text-teal-600" />

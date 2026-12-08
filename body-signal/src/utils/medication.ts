@@ -100,9 +100,12 @@ export function deactivateConditionMedications(
 }
 
 const MEDICATION_KO_TO_EN: Record<string, string> = {
+  '아세트아미노펜 500mg': 'Acetaminophen 500mg',
+  아세트아미노펜: 'Acetaminophen',
   '타이레놀 500mg': 'Tylenol 500mg',
   타이레놀: 'Tylenol',
   '이부프로펜 400mg': 'Ibuprofen 400mg',
+  이부프로펜: 'Ibuprofen',
   소염진통제: 'NSAID',
   근이완제: 'Muscle Relaxant',
   근육이완제: 'Muscle Relaxant',
@@ -113,9 +116,12 @@ const MEDICATION_KO_TO_EN: Record<string, string> = {
 };
 
 const MEDICATION_EN_TO_KO: Record<string, string> = {
+  'acetaminophen 500mg': '아세트아미노펜 500mg',
+  acetaminophen: '아세트아미노펜',
   'tylenol 500mg': '타이레놀 500mg',
   tylenol: '타이레놀',
   'ibuprofen 400mg': '이부프로펜 400mg',
+  ibuprofen: '이부프로펜',
   nsaid: '소염진통제',
   'muscle relaxant': '근이완제',
   'gi protectant': '위장보호제',

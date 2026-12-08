@@ -153,7 +153,7 @@ export const tier1Tests = [
     name: 'Quick medication chips toggle includes selected medicine in quick log',
     run: async () => {
       const loggerSrc = fs.readFileSync(path.join(SRC_DIR, 'components/QuickPainLogger.tsx'), 'utf8');
-      assert.match(loggerSrc, /QUICK_MEDS\s*=\s*\[.*타이레놀.*\]/);
+      assert.match(loggerSrc, /QUICK_MEDS\s*=\s*\[.*아세트아미노펜.*\]/);
       assert.match(loggerSrc, /handleToggleMed/);
     },
   },

@@ -1,8 +1,8 @@
-Body Signal (Bignal) is a privacy-first personal symptom, pain, and medical record tracker.
+Body Signal (Bignal) is a privacy-first, non-medical personal health record (PHR) vault for logging symptoms, pain, medications, and receipts strictly on-device.
 
 Key features:
-- 1-second acute pain mode and PQRST symptom tracking with interactive front/back BodyMap
-- 30-second clinical briefing grouped by medical departments for doctor visits
-- Encrypted Diagnostic & Indemnity Insurance Vault: strip photo EXIF metadata, encrypt medical documents with AES-GCM 256, toggle Grid/Feed view, and automatically track insurance claim deadlines
-- Hardware-backed security: Mandatory 6-digit PIN + non-extractable session key vault, AndroidKeyStore + OS Fingerprint/PIN/Password unlock, offline TOTP 2FA, native root/hook/debugger blocking, screenshot & assistant context blocking (FLAG_SECURE), and SHA-256 record integrity signatures
-- 100% offline-capable with strictly on-device loopback AI briefing option and passphrase-encrypted AES-256 JSON backups (no cloud accounts, ads, or trackers)
+- 1-second acute pain mode and PQRST self-logging with interactive front/back BodyMap
+- Condition-linked medication list, stock tracking, and immutable revision history
+- Encrypted Diagnostic & Receipt Vault: strip photo EXIF metadata, encrypt medical receipts/documents with AES-GCM 256, toggle Grid/Feed view, and track reference 3-year indemnity claim windows from individual receipt dates
+- Hardware-backed security: Mandatory 6-digit PIN + non-extractable session key vault, AndroidKeyStore + OS biometric unlock, offline TOTP 2FA, native root/hook/debugger blocking, screenshot & assistant context blocking (FLAG_SECURE), and a local SHA-256 hash chain for accidental corruption detection
+- 100% offline Android APK with passphrase-encrypted AES-256 JSON backups (no cloud accounts, ads, or trackers; not a medical device)

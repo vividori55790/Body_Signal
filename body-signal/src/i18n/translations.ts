@@ -70,7 +70,7 @@ const koTranslations = {
     painRating: '통증 강도 (NRS 1~10)',
     painRatingHelp: '1: 미세함 | 5: 일상 불편 | 10: 참을 수 없음',
     medicationLabel: '복용 약물 및 치료',
-    medicationPlaceholder: '예: 타이레놀 500mg 1정 복용',
+    medicationPlaceholder: '예: 아세트아미노펜 500mg 1정 복용',
     quickMedPresets: '자주 복용하는 약 (터치하여 자동 입력):',
     notesLabel: '구체적 증상 및 관찰 메모',
     notesPlaceholder: '어떤 상황에서 심해졌는지, 통증의 양상(찌름, 욱신거림 등)을 기록하세요.',

@@ -25,7 +25,8 @@ export const AddMedicationInline: React.FC<AddMedicationInlineProps> = ({
   const { resolvedLanguage, addMedicationPreset } = useSettings();
   const isEn = resolvedLanguage === 'en';
   const resolvedPlaceholder =
-    placeholder || (isEn ? 'Medication name (e.g., Ibuprofen, Tylenol)' : '약 이름 (예: 타이레놀, 세레브렉스)');
+    placeholder ||
+    (isEn ? 'Medication name (e.g., Acetaminophen, Ibuprofen)' : '약 이름 (예: 아세트아미노펜, 이부프로펜)');
   const [name, setName] = useState('');
   const [dosage, setDosage] = useState('');
   const [error, setError] = useState<string | null>(null);

@@ -10,16 +10,17 @@ Changelog: https://github.com/vividori55790/Body_Signal/releases
 AutoName: Body Signal
 Summary: Private symptom and body-signal tracker
 Description: |-
-  Body Signal helps you record symptoms, pain intensity (NRS 1-10), notes,
-  medications, and related conditions so that you can review personal trends
-  and prepare 30-second clinical briefings for medical visits.
+  Body Signal is a non-medical personal health record (PHR) vault that helps
+  you record symptoms, pain intensity (NRS 1-10), daily notes, medications,
+  and encrypted medical receipts/documents on-device.
 
   All health records are encrypted locally on-device with AES-GCM 256 and
-  protected by PIN and AndroidKeyStore biometric authentication. No cloud
-  accounts, ads, or analytics trackers are included.
+  protected by PIN, AndroidKeyStore biometric authentication, and a local
+  SHA-256 hash chain for corruption detection. No cloud accounts, ads, or
+  analytics trackers are included.
 
-  It is a personal tracking tool, not a diagnostic or emergency medical
-  service.
+  It is a personal record-keeping tool, not a medical device, diagnostic
+  service, or emergency medical service.
 
 RepoType: git
 Repo: https://github.com/vividori55790/Body_Signal.git
