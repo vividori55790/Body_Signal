@@ -48,9 +48,9 @@ export const Layout: React.FC = () => {
       )}
 
       {/* Mobile Safe Area Bottom Navigation (4 core tabs by default) */}
-      <nav className="fixed bottom-0 left-0 right-0 z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-lg border-t border-slate-200 dark:border-slate-800 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-lg">
+      <nav className="fixed bottom-0 left-0 right-0 z-50 surface-card-glass border-x-0 border-b-0 rounded-none px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="flex justify-around items-center max-w-md mx-auto h-14">
-          {navItems.map(({ path, icon: Icon, label, highlight }) => (
+          {navItems.map(({ path, icon: Icon, label }) => (
             <NavLink
               key={path}
               to={path}
@@ -58,9 +58,7 @@ export const Layout: React.FC = () => {
               className={({ isActive }) =>
                 `flex flex-col items-center justify-center flex-1 h-full gap-0.5 transition-all duration-150 select-none ${
                   isActive
-                    ? highlight
-                      ? 'text-teal-700 dark:text-teal-400 font-bold'
-                      : 'text-emerald-700 dark:text-emerald-400 font-bold'
+                    ? 'text-semantic-accent font-bold'
                     : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 font-medium'
                 }`
               }

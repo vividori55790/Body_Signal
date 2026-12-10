@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Bell,
   Moon,
+  Palette,
   Lock,
   Globe,
   Download,
@@ -39,6 +40,8 @@ import BrandLogo, { LOGO_VARIANT_OPTIONS } from '../components/BrandLogo';
 import { PinModal } from '../components/PinModal';
 import DisclaimerModal from '../components/DisclaimerModal';
 import { useAuthorizedDelete } from '../components/DeleteAuthModal';
+import { ThemeAccentId } from '../types/health';
+import { SurfaceCard } from '../components/ui';
 import { triggerHaptic } from '../utils/native';
 import { formatMedicationPreset } from '../utils/medication';
 import { testLocalLlmConnection, isOnDeviceLlmEndpoint } from '../utils/localLlm';
@@ -85,6 +88,7 @@ export const SettingsPage: React.FC = () => {
     t,
     setLanguage,
     setTheme,
+    setThemeAccent,
     setHaptics,
     setQuickSos,
     setShowDiagnosticsTab,
@@ -701,6 +705,74 @@ export const SettingsPage: React.FC = () => {
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Theme Accent Color (v3.0.0 [10-2]) */}
+          <div className="p-3.5 space-y-2.5">
+            <div className="flex items-center gap-3">
+              <Palette size={18} className="text-semantic-accent shrink-0" />
+              <div className="min-w-0">
+                <span className="font-bold text-xs block">{t('themeAccentSetting')}</span>
+                <span className="text-[11px] text-slate-400 block">{t('themeAccentDesc')}</span>
+              </div>
+            </div>
+            <div
+              className="grid grid-cols-3 gap-2"
+              role="radiogroup"
+              aria-label={t('themeAccentSetting')}
+            >
+              {(
+                [
+                  { id: 'emerald', swatch: '#059669', labelKey: 'accentEmerald' },
+                  { id: 'teal', swatch: '#0d9488', labelKey: 'accentTeal' },
+                  { id: 'blue', swatch: '#2563eb', labelKey: 'accentBlue' },
+                  { id: 'indigo', swatch: '#4f46e5', labelKey: 'accentIndigo' },
+                  { id: 'rose', swatch: '#e11d48', labelKey: 'accentRose' },
+                  { id: 'amber', swatch: '#d97706', labelKey: 'accentAmber' },
+                ] as const
+              ).map((opt) => {
+                const active = (settings.themeAccent || 'emerald') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setThemeAccent(opt.id as ThemeAccentId)}
+                    className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-xs font-bold transition-all ${
+                      active
+                        ? 'bg-semantic-accent-soft border-[var(--accent-ring)] shadow-sm'
+                        : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <span
+                      className="w-3.5 h-3.5 rounded-full shrink-0 ring-2 ring-white/70 dark:ring-slate-900/70"
+                      style={{ backgroundColor: opt.swatch }}
+                    />
+                    <span className="truncate">{t(opt.labelKey)}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <SurfaceCard variant="elevated" padding="sm" accentBorder className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                {t('themeAccentSetting')}
+              </span>
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-semantic-accent">
+                {t(
+                  (
+                    {
+                      emerald: 'accentEmerald',
+                      teal: 'accentTeal',
+                      blue: 'accentBlue',
+                      indigo: 'accentIndigo',
+                      rose: 'accentRose',
+                      amber: 'accentAmber',
+                    } as const
+                  )[settings.themeAccent || 'emerald']
+                )}
+              </span>
+            </SurfaceCard>
           </div>
 
           {/* Brand Logo Style (In Development — deferred to v4.0.0) */}
