@@ -1,0 +1,44 @@
+import React from 'react';
+import { SurfaceCard } from './SurfaceCard';
+
+export interface EmptyStateProps {
+  icon?: React.ReactNode;
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  action?: React.ReactNode;
+  className?: string;
+}
+
+/**
+ * Unified empty-state presentation built on muted SurfaceCard.
+ */
+export const EmptyState: React.FC<EmptyStateProps> = ({
+  icon,
+  title,
+  description,
+  action,
+  className = '',
+}) => {
+  return (
+    <SurfaceCard
+      variant="muted"
+      padding="lg"
+      className={`text-center flex flex-col items-center justify-center gap-2.5 ${className}`}
+    >
+      {icon && (
+        <div className="w-11 h-11 rounded-2xl bg-semantic-accent-soft flex items-center justify-center">
+          {icon}
+        </div>
+      )}
+      <div className="space-y-1 max-w-xs">
+        <p className="text-sm font-bold text-slate-800 dark:text-slate-100">{title}</p>
+        {description && (
+          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{description}</p>
+        )}
+      </div>
+      {action && <div className="pt-1">{action}</div>}
+    </SurfaceCard>
+  );
+};
+
+export default EmptyState;
