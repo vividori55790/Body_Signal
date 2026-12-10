@@ -35,7 +35,7 @@ const DetailedConditionCard: React.FC<{
   isArchived?: boolean;
 }> = ({ condition, logs, diagnostics = [], isArchived = false }) => {
   const navigate = useNavigate();
-  const { updateCondition } = useHealth();
+  const { conditions, updateCondition } = useHealth();
   const { t, resolvedLanguage, deactivateMedicationsForCondition } = useSettings();
   const isEn = resolvedLanguage === 'en';
   const [isExpanded, setIsExpanded] = useState(false);
@@ -68,7 +68,10 @@ const DetailedConditionCard: React.FC<{
     const nextArchived = !isArchived;
     await updateCondition(condition.id, { isArchived: nextArchived });
     if (nextArchived) {
-      await deactivateMedicationsForCondition(condition.id);
+      const remainingActiveIds = conditions
+        .filter((c) => !c.isArchived && c.id !== condition.id)
+        .map((c) => c.id);
+      await deactivateMedicationsForCondition(condition.id, undefined, remainingActiveIds);
     }
   };
 

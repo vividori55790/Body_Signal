@@ -5,6 +5,7 @@ import { useSettings } from '../context/SettingsContext';
 import { triggerHaptic } from '../utils/native';
 import {
   formatMedicationPreset,
+  isMedicationLinkedToCondition,
   localizeMedicationName,
   prioritizeConditionMedications,
 } from '../utils/medication';
@@ -68,7 +69,8 @@ export const QuickPainLogger: React.FC<{ onSaved?: () => void }> = ({ onSaved })
           id: p.id,
           label: formatMedicationPreset(p, resolvedLanguage),
           isConditionLinked:
-            selectedConditionId !== UNASSIGNED_CONDITION_ID && p.conditionId === selectedConditionId,
+            selectedConditionId !== UNASSIGNED_CONDITION_ID &&
+            isMedicationLinkedToCondition(p, selectedConditionId),
         }))
       : (isEn ? QUICK_MEDS.map((m) => QUICK_MED_EN_MAP[m] || m) : QUICK_MEDS).map((label) => ({
           id: undefined as string | undefined,

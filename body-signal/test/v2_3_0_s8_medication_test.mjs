@@ -149,9 +149,14 @@ try {
         const inlineSrc = fs.readFileSync(path.join(ROOT, 'src/components/AddMedicationInline.tsx'), 'utf8');
         assert.match(inlineSrc, /conditionId/);
 
-        const healthSrc = fs.readFileSync(path.join(ROOT, 'src/context/HealthContext.tsx'), 'utf8');
-        assert.match(healthSrc, /medicationIds:\s*log\.medicationIds/);
-        assert.match(healthSrc, /resolvedAt/);
+        const healthDomainSrc =
+          fs.readFileSync(path.join(ROOT, 'src/context/HealthContext.tsx'), 'utf8') +
+          '\n' +
+          fs.readFileSync(path.join(ROOT, 'src/domain/commands.ts'), 'utf8') +
+          '\n' +
+          fs.readFileSync(path.join(ROOT, 'src/domain/helpers.ts'), 'utf8');
+        assert.match(healthDomainSrc, /medicationIds:\s*log\.medicationIds/);
+        assert.match(healthDomainSrc, /resolvedAt/);
 
         const dashSrc = fs.readFileSync(path.join(ROOT, 'src/pages/Dashboard.tsx'), 'utf8');
         assert.match(dashSrc, /deactivateMedicationsForCondition/);

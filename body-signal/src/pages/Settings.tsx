@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useSettings } from '../context/SettingsContext';
 import { useHealth } from '../context/HealthContext';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { getErrorMessage } from '../utils/errors';
 import {
   Shield,
@@ -131,7 +132,6 @@ export const SettingsPage: React.FC = () => {
   const [totpDisableError, setTotpDisableError] = useState('');
   const [newMedName, setNewMedName] = useState('');
   const [showAddMed, setShowAddMed] = useState(false);
-  const [feedbackMsg, setFeedbackMsg] = useState('');
 
   // TOTP 2FA Modal State
   const [totpModalOpen, setTotpModalOpen] = useState(false);
@@ -213,9 +213,9 @@ export const SettingsPage: React.FC = () => {
   };
 
   const isEn = resolvedLanguage === 'en';
+  const { showToast: pushToast } = useToast();
   const showToast = (msg: string) => {
-    setFeedbackMsg(msg);
-    setTimeout(() => setFeedbackMsg(''), 3000);
+    pushToast(msg, { variant: 'success', durationMs: 3000 });
   };
 
   const handleTestLlm = async () => {
@@ -511,12 +511,6 @@ export const SettingsPage: React.FC = () => {
         )}
         <h1 className="text-xl font-bold">{sectionTitles[activeSection]}</h1>
       </header>
-
-      {feedbackMsg && (
-        <div className="rounded-xl bg-teal-700 text-white p-3 text-xs font-bold text-center shadow-sm">
-          {feedbackMsg}
-        </div>
-      )}
 
       {/* DEPTH 1: Hierarchical Category Index */}
       {activeSection === 'root' && (

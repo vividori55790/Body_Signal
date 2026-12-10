@@ -11,6 +11,8 @@ import { loadUserSettings, saveUserSettings, DEFAULT_SETTINGS } from '../utils/s
 import {
   deactivateConditionMedications,
   deductMedicationStock,
+  getMedicationConditionIds,
+  normalizeMedicationConditionLinks,
   normalizeMedicationNameDosage,
   refillMedicationStock,
 } from '../utils/medication';
@@ -54,7 +56,11 @@ interface SettingsContextValue {
   updateMedicationPreset: (id: string, updates: Partial<MedicationPreset>) => Promise<void>;
   removeMedicationPreset: (id: string) => Promise<void>;
   adjustMedicationStock: (medicationIds: string[], delta: number) => Promise<void>;
-  deactivateMedicationsForCondition: (conditionId: string, endedAt?: string) => Promise<void>;
+  deactivateMedicationsForCondition: (
+    conditionId: string,
+    endedAt?: string,
+    otherActiveConditionIds?: string[]
+  ) => Promise<void>;
   addSymptomPreset: (name: string) => Promise<void>;
   removeSymptomPreset: (name: string) => Promise<void>;
   addFilterPreset: (preset: Omit<FilterPreset, 'id' | 'createdAt'> & { id?: string }) => Promise<FilterPreset>;
@@ -299,24 +305,30 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const normalized = normalizeMedicationNameDosage(trimmed.slice(0, 80), dosage?.trim().slice(0, 40));
     if (!normalized.name) return null;
 
-    const targetConditionId = options?.conditionId?.trim() || undefined;
-    // Deduplicate case-insensitively within the same scope (conditionId or global)
-    const existing = settings.medicationPresets.find(
+    const targetConditionIds = getMedicationConditionIds({
+      conditionId: options?.conditionId,
+      conditionIds: options?.conditionIds,
+    });
+    const targetScopeKey = [...targetConditionIds].sort().join('|');
+    // Deduplicate case-insensitively within the same scope (conditionIds or global)
+    const existing = settingsRef.current.medicationPresets.find(
       (p) =>
         p.isActive !== false &&
         p.name.trim().toLowerCase() === normalized.name.toLowerCase() &&
-        (p.conditionId || undefined) === targetConditionId
+        [...getMedicationConditionIds(p)].sort().join('|') === targetScopeKey
     );
     if (existing) {
       return existing;
     }
 
-    const newPreset: MedicationPreset = {
+    const newPreset: MedicationPreset = normalizeMedicationConditionLinks({
       id: crypto.randomUUID(),
       name: normalized.name,
       dosage: normalized.dosage,
       isActive: options?.isActive ?? true,
-      ...(targetConditionId ? { conditionId: targetConditionId } : {}),
+      ...(targetConditionIds.length > 0
+        ? { conditionId: targetConditionIds[0], conditionIds: targetConditionIds }
+        : {}),
       ...(options?.startedAt ? { startedAt: options.startedAt } : {}),
       ...(options?.endedAt ? { endedAt: options.endedAt } : {}),
       ...(options?.scheduleSlots ? { scheduleSlots: options.scheduleSlots } : {}),
@@ -327,7 +339,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...(options?.lowStockThreshold !== undefined
         ? { lowStockThreshold: options.lowStockThreshold }
         : {}),
-    };
+    });
     await updateAndSave((prev) => ({
       ...prev,
       medicationPresets: [...prev.medicationPresets, newPreset],
@@ -338,9 +350,13 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const updateMedicationPreset = async (id: string, updates: Partial<MedicationPreset>) => {
     await updateAndSave((prev) => ({
       ...prev,
-      medicationPresets: prev.medicationPresets.map((p) =>
-        p.id === id ? { ...p, ...updates } : p
-      ),
+      medicationPresets: prev.medicationPresets.map((p) => {
+        if (p.id !== id) return p;
+        const merged: MedicationPreset = { ...p, ...updates };
+        return updates.conditionId !== undefined || updates.conditionIds !== undefined
+          ? normalizeMedicationConditionLinks(merged)
+          : merged;
+      }),
     }));
   };
 
@@ -363,11 +379,20 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const deactivateMedicationsForCondition = async (conditionId: string, endedAt?: string) => {
+  const deactivateMedicationsForCondition = async (
+    conditionId: string,
+    endedAt?: string,
+    otherActiveConditionIds?: string[]
+  ) => {
     const closeDate = endedAt || toLocalYmd(new Date());
     await updateAndSave((prev) => ({
       ...prev,
-      medicationPresets: deactivateConditionMedications(prev.medicationPresets, conditionId, closeDate),
+      medicationPresets: deactivateConditionMedications(
+        prev.medicationPresets,
+        conditionId,
+        closeDate,
+        otherActiveConditionIds
+      ),
     }));
   };
 

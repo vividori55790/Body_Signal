@@ -13,6 +13,7 @@ import { PinModal } from './components/PinModal';
 import DisclaimerModal from './components/DisclaimerModal';
 import { Fingerprint, ShieldCheck } from 'lucide-react';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
+import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { checkBiometricAvailability } from './utils/biometrics';
 import { HealthProvider } from './context/HealthContext';
@@ -235,13 +236,15 @@ const AppContent: React.FC = () => {
 
 export const App: React.FC = () => {
   return (
-    <SettingsProvider>
-      <AuthProvider>
-        <HealthProvider>
-          <AppContent />
-        </HealthProvider>
-      </AuthProvider>
-    </SettingsProvider>
+    <ToastProvider>
+      <SettingsProvider>
+        <AuthProvider>
+          <HealthProvider>
+            <AppContent />
+          </HealthProvider>
+        </AuthProvider>
+      </SettingsProvider>
+    </ToastProvider>
   );
 };
 

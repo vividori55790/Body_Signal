@@ -3,18 +3,13 @@ import {
   CURRENT_SCHEMA_VERSION,
   Condition,
   PainLog,
-  PainLogRevision,
-  PainLogSnapshot,
   DiaryEntry,
   DiagnosticRecord,
-  DiagnosticRevision,
-  DiagnosticSnapshot,
   HealthDataPayload,
   HealthDataPayloadSchema,
   ClinicalBriefing,
   InputSource,
   RevisionReason,
-  UNASSIGNED_CONDITION_ID,
   UserSettings,
   UserSettingsSchema,
 } from '../types/health';
@@ -30,9 +25,6 @@ import {
 } from '../utils/storage';
 import {
   AuditChainVerificationResult,
-  computeDiagnosticSignature,
-  computeRecordSignature,
-  getGenesisSignature,
   verifyAuditChain,
   verifyDiagnosticSignature,
   verifyRecordSignature,
@@ -43,91 +35,25 @@ import {
   garbageCollectOrphanMedia,
   importDecryptedMediaMap,
 } from '../utils/mediaStorage';
-import { normalizeIsoTimestamp, normalizeLocalYmd, toLocalYmd } from '../utils/dateUtils';
-import { resolveBodyPartIds, resolvePqrstCodes } from '../utils/clinicalTaxonomy';
-import { resolveDiagnosticDepartmentId } from '../utils/clinicalDepartments';
+import { toLocalYmd } from '../utils/dateUtils';
+import { getErrorMessage } from '../utils/errors';
+import {
+  addDiagnosticRecordCommand,
+  archiveConditionCommand,
+  assignLogsToConditionCommand,
+  createEntryCommand,
+  deleteDiagnosticRecordCommand,
+  deleteLogCommand,
+  saveDiaryEntryCommand,
+  updateConditionCommand,
+  updateDiagnosticRecordCommand,
+  updateLogCommand,
+} from '../domain/commands';
+import { HealthDomainState } from '../domain/commandTypes';
+import { getActiveDiagnostics, getActiveLogsSorted } from '../domain/helpers';
 import { useAuth } from './AuthContext';
+import { useOptionalToast } from './ToastContext';
 import { format, differenceInDays } from 'date-fns';
-
-function buildPainLogSnapshot(log: PainLog): PainLogSnapshot {
-  return {
-    conditionId: log.conditionId,
-    date: log.date,
-    intensity: log.intensity,
-    medication: log.medication,
-    medicationIds: log.medicationIds,
-    medTakenAt: log.medTakenAt,
-    notes: log.notes,
-    bodyPartOverride: log.bodyPartOverride,
-    painQuality: log.painQuality,
-    radiation: log.radiation,
-    painTiming: log.painTiming,
-    triggers: log.triggers,
-    reliefFactors: log.reliefFactors,
-    redFlags: log.redFlags,
-    postMedIntensity: log.postMedIntensity,
-    postMedSideEffects: log.postMedSideEffects,
-    postMedEvaluatedAt: log.postMedEvaluatedAt,
-    deletedAt: log.deletedAt,
-    inputSource: log.inputSource,
-    chainIndex: log.chainIndex,
-    signature: log.signature,
-    prevSignature: log.prevSignature,
-    signedAt: log.signedAt,
-  };
-}
-
-function buildDiagnosticSnapshot(diag: DiagnosticRecord): DiagnosticSnapshot {
-  return {
-    conditionId: diag.conditionId,
-    recordType: diag.recordType || 'diagnosis',
-    diagnosisDate: diag.diagnosisDate,
-    diagnosisName: diag.diagnosisName,
-    hospitalName: diag.hospitalName,
-    department: diag.department,
-    departmentId: diag.departmentId,
-    amountKrw: diag.amountKrw,
-    notes: diag.notes,
-    consultNotes: diag.consultNotes,
-    photoIds: diag.photoIds,
-    claimStatus: diag.claimStatus,
-    claimDeadlineYears: diag.claimDeadlineYears,
-    claimedAt: diag.claimedAt,
-    deletedAt: diag.deletedAt,
-    inputSource: diag.inputSource,
-    signature: diag.signature,
-    prevSignature: diag.prevSignature,
-    signedAt: diag.signedAt,
-  };
-}
-
-function getLatestAuditChainTip(allLogs: PainLog[]): PainLog | undefined {
-  const signed = allLogs.filter((l) => Boolean(l.signature));
-  if (signed.length === 0) return allLogs[0];
-  return [...signed].sort((a, b) => {
-    const aHasIdx = typeof a.chainIndex === 'number';
-    const bHasIdx = typeof b.chainIndex === 'number';
-    if (aHasIdx && bHasIdx && a.chainIndex !== b.chainIndex) {
-      return (b.chainIndex as number) - (a.chainIndex as number);
-    }
-    if (aHasIdx !== bHasIdx) return aHasIdx ? -1 : 1;
-    const aOrig = a.revisions?.[0]?.previous?.signedAt || a.signedAt;
-    const bOrig = b.revisions?.[0]?.previous?.signedAt || b.signedAt;
-    const aTime = aOrig ? new Date(aOrig).getTime() : 0;
-    const bTime = bOrig ? new Date(bOrig).getTime() : 0;
-    return bTime - aTime;
-  })[0];
-}
-
-function getActiveLogsSorted(allLogs: PainLog[]): PainLog[] {
-  return allLogs
-    .filter((l) => !l.deletedAt)
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-}
-
-function getActiveDiagnostics(allDiagnostics: DiagnosticRecord[]): DiagnosticRecord[] {
-  return allDiagnostics.filter((d) => !d.deletedAt);
-}
 
 interface HealthContextValue {
   conditions: Condition[];
@@ -206,6 +132,7 @@ const HealthContext = createContext<HealthContextValue | null>(null);
 
 export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { activeSessionPin, isUnlocked, isPinSet } = useAuth();
+  const toast = useOptionalToast();
   const [conditions, setConditions] = useState<Condition[]>([]);
   const [logs, setLogs] = useState<PainLog[]>([]);
   const [diaryEntries, setDiaryEntries] = useState<DiaryEntry[]>([]);
@@ -297,6 +224,32 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return task;
   };
 
+  const getDomainState = (): HealthDomainState => ({
+    conditions: conditionsRef.current,
+    logs: logsRef.current,
+    diaryEntries: diaryEntriesRef.current,
+    diagnosticRecords: diagnosticRecordsRef.current,
+  });
+
+  const commitDomainState = (nextState: HealthDomainState) => {
+    if (nextState.conditions !== conditionsRef.current) {
+      conditionsRef.current = nextState.conditions;
+      setConditions(nextState.conditions);
+    }
+    if (nextState.logs !== logsRef.current) {
+      logsRef.current = nextState.logs;
+      setLogs(getActiveLogsSorted(nextState.logs));
+    }
+    if (nextState.diaryEntries !== diaryEntriesRef.current) {
+      diaryEntriesRef.current = nextState.diaryEntries;
+      setDiaryEntries(nextState.diaryEntries);
+    }
+    if (nextState.diagnosticRecords !== diagnosticRecordsRef.current) {
+      diagnosticRecordsRef.current = nextState.diagnosticRecords;
+      setDiagnosticRecords(getActiveDiagnostics(nextState.diagnosticRecords));
+    }
+  };
+
   const saveEntry = async (payload: {
     isNewCondition: boolean;
     isUnassigned?: boolean;
@@ -330,120 +283,19 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       claimDeadlineYears?: number;
     };
   }): Promise<boolean> => {
-    const curConditions = conditionsRef.current;
-    const curLogs = logsRef.current;
-    const curDiary = diaryEntriesRef.current;
-    const curDiagnostics = diagnosticRecordsRef.current;
-
-    let conditionId = payload.isUnassigned ? UNASSIGNED_CONDITION_ID : payload.conditionData.id;
-    let nextConditions = [...curConditions];
-
-    if (payload.isNewCondition && !payload.isUnassigned) {
-      if (!payload.conditionData.label?.trim() || !payload.conditionData.bodyPart?.trim()) {
-        return false;
-      }
-      conditionId = crypto.randomUUID();
-      const bodyPartText = payload.conditionData.bodyPart.trim();
-      const newCond: Condition = {
-        id: conditionId,
-        label: payload.conditionData.label.trim(),
-        bodyPart: bodyPartText,
-        bodyPartIds: resolveBodyPartIds(bodyPartText),
-        onsetDate: normalizeLocalYmd(payload.conditionData.onsetDate),
-        isArchived: false,
-      };
-      nextConditions = [...nextConditions, newCond];
+    const result = await createEntryCommand(getDomainState(), payload);
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      return false;
     }
-
-    if (!conditionId) return false;
-
-    const nowIso = new Date().toISOString();
-    let nextLogs = curLogs;
-    if (!payload.skipPainLog) {
-      const tip = getLatestAuditChainTip(curLogs);
-      const prevSignature = tip ? getGenesisSignature(tip) : '';
-      const chainIndex =
-        typeof tip?.chainIndex === 'number' ? tip.chainIndex + 1 : curLogs.length;
-      const painQualities = payload.logData.painQuality || [];
-      const radiationText = payload.logData.radiation?.trim() || '';
-      const triggers = payload.logData.triggers || [];
-      const reliefFactors = payload.logData.reliefFactors || [];
-      const redFlags = payload.logData.redFlags || [];
-      const newLog: PainLog = {
-        id: crypto.randomUUID(),
-        conditionId,
-        date: normalizeIsoTimestamp(payload.logData.date, nowIso),
-        intensity: Number(payload.logData.intensity),
-        medication: payload.logData.medication?.trim() || '',
-        medicationIds: payload.logData.medicationIds || [],
-        medTakenAt: payload.logData.medTakenAt,
-        notes: payload.logData.notes?.trim() || '',
-        bodyPartOverride: payload.logData.bodyPartOverride,
-        bodyPartOverrideIds: resolveBodyPartIds(payload.logData.bodyPartOverride),
-        painQuality: painQualities,
-        painQualityCodes: resolvePqrstCodes('quality', painQualities),
-        radiation: radiationText,
-        radiationCodes: radiationText ? resolvePqrstCodes('radiation', [radiationText]) : [],
-        painTiming: payload.logData.painTiming,
-        triggers,
-        triggerCodes: resolvePqrstCodes('triggers', triggers),
-        reliefFactors,
-        reliefFactorCodes: resolvePqrstCodes('reliefFactors', reliefFactors),
-        redFlags,
-        redFlagCodes: resolvePqrstCodes('redFlags', redFlags),
-        postMedIntensity: payload.logData.postMedIntensity,
-        prevSignature,
-        signedAt: nowIso,
-        chainIndex,
-        inputSource: payload.inputSource,
-      };
-
-      newLog.signature = await computeRecordSignature(newLog, prevSignature);
-      nextLogs = [newLog, ...curLogs];
-    }
-
-    let nextDiagnostics = curDiagnostics;
-    const diagName = payload.diagnosticData?.diagnosisName?.trim();
-    if (diagName) {
-      const prevDiagSig = curDiagnostics.find((d) => Boolean(d.signature))?.signature || '';
-      const diagDeptText = payload.diagnosticData?.department?.trim() || '';
-      const linkedCondition = nextConditions.find((c) => c.id === conditionId);
-      const newDiag: DiagnosticRecord = {
-        id: crypto.randomUUID(),
-        conditionId: payload.isUnassigned ? undefined : conditionId,
-        diagnosisDate: normalizeLocalYmd(payload.diagnosticData?.diagnosisDate),
-        diagnosisName: diagName,
-        hospitalName: payload.diagnosticData?.hospitalName?.trim() || '',
-        department: diagDeptText,
-        departmentId: resolveDiagnosticDepartmentId(diagDeptText, linkedCondition?.bodyPartIds),
-        amountKrw: payload.diagnosticData?.amountKrw,
-        notes: payload.diagnosticData?.notes?.trim() || '',
-        photoIds: payload.diagnosticData?.photoIds || [],
-        claimStatus: 'pending',
-        claimDeadlineYears: payload.diagnosticData?.claimDeadlineYears || 3,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        prevSignature: prevDiagSig,
-        signedAt: nowIso,
-        inputSource: payload.inputSource,
-      };
-      newDiag.signature = await computeDiagnosticSignature(newDiag, prevDiagSig);
-      nextDiagnostics = [newDiag, ...curDiagnostics];
-    }
-
-    await persist(nextConditions, nextLogs, curDiary, nextDiagnostics);
-    if (nextConditions !== curConditions) {
-      conditionsRef.current = nextConditions;
-      setConditions(nextConditions);
-    }
-    if (nextLogs !== curLogs) {
-      logsRef.current = nextLogs;
-      setLogs(getActiveLogsSorted(nextLogs));
-    }
-    if (nextDiagnostics !== curDiagnostics) {
-      diagnosticRecordsRef.current = nextDiagnostics;
-      setDiagnosticRecords(getActiveDiagnostics(nextDiagnostics));
-    }
+    const { nextState } = result.data;
+    await persist(
+      nextState.conditions,
+      nextState.logs,
+      nextState.diaryEntries,
+      nextState.diagnosticRecords
+    );
+    commitDomainState(nextState);
     return true;
   };
 
@@ -454,85 +306,54 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       newCondition?: { label: string; bodyPart: string; onsetDate?: string };
     }
   ): Promise<string | null> => {
-    if (!logIds.length) return null;
-
-    let targetId = target.existingConditionId;
-    const curConditions = conditionsRef.current;
-    const curLogs = logsRef.current;
-    const curDiary = diaryEntriesRef.current;
-    const curDiagnostics = diagnosticRecordsRef.current;
-    let nextConditions = [...curConditions];
-
-    if (!targetId && target.newCondition) {
-      const label = target.newCondition.label.trim();
-      const bodyPart = target.newCondition.bodyPart.trim();
-      if (!label || !bodyPart) return null;
-
-      targetId = crypto.randomUUID();
-      nextConditions = [
-        ...nextConditions,
-        {
-          id: targetId,
-          label,
-          bodyPart,
-          bodyPartIds: resolveBodyPartIds(bodyPart),
-          onsetDate: normalizeLocalYmd(target.newCondition.onsetDate),
-          isArchived: false,
-        },
-      ];
+    const result = await assignLogsToConditionCommand(getDomainState(), { logIds, target });
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      return null;
     }
-
-    if (!targetId) return null;
-
-    const idSet = new Set(logIds);
-    const nowIso = new Date().toISOString();
-    const nextLogs = await Promise.all(
-      curLogs.map(async (log) => {
-        if (!idSet.has(log.id) || log.deletedAt) return log;
-        const revision: PainLogRevision = {
-          editedAt: nowIso,
-          reason: 'reassign_condition',
-          previous: buildPainLogSnapshot(log),
-        };
-        const updated: PainLog = {
-          ...log,
-          conditionId: targetId!,
-          signedAt: nowIso,
-          revisions: [...(log.revisions || []), revision],
-        };
-        updated.signature = await computeRecordSignature(updated, updated.prevSignature || '');
-        return updated;
-      })
+    const { nextState, targetConditionId } = result.data;
+    await persist(
+      nextState.conditions,
+      nextState.logs,
+      nextState.diaryEntries,
+      nextState.diagnosticRecords
     );
-
-    await persist(nextConditions, nextLogs, curDiary, curDiagnostics);
-    conditionsRef.current = nextConditions;
-    logsRef.current = nextLogs;
-    setConditions(nextConditions);
-    setLogs(getActiveLogsSorted(nextLogs));
-    return targetId;
+    commitDomainState(nextState);
+    return targetConditionId;
   };
 
   const updateCondition = async (id: string, updates: Partial<Condition>): Promise<boolean> => {
-    const resolvedUpdates: Partial<Condition> = { ...updates };
-    if (updates.bodyPart !== undefined && updates.bodyPartIds === undefined) {
-      resolvedUpdates.bodyPartIds = resolveBodyPartIds(updates.bodyPart);
+    const result = updateConditionCommand(getDomainState(), { id, updates });
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      return false;
     }
-    if (updates.isArchived !== undefined && updates.resolvedAt === undefined) {
-      resolvedUpdates.resolvedAt = updates.isArchived ? toLocalYmd(new Date()) : undefined;
-    }
-    const next = conditionsRef.current.map((c) => (c.id === id ? { ...c, ...resolvedUpdates } : c));
-    await persist(next, logsRef.current, diaryEntriesRef.current, diagnosticRecordsRef.current);
-    conditionsRef.current = next;
-    setConditions(next);
+    const { nextState } = result.data;
+    await persist(
+      nextState.conditions,
+      nextState.logs,
+      nextState.diaryEntries,
+      nextState.diagnosticRecords
+    );
+    commitDomainState(nextState);
     return true;
   };
 
   const archiveCondition = async (id: string, isArchived: boolean): Promise<boolean> => {
-    return updateCondition(id, {
-      isArchived,
-      resolvedAt: isArchived ? toLocalYmd(new Date()) : undefined,
-    });
+    const result = archiveConditionCommand(getDomainState(), { id, isArchived });
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      return false;
+    }
+    const { nextState } = result.data;
+    await persist(
+      nextState.conditions,
+      nextState.logs,
+      nextState.diaryEntries,
+      nextState.diagnosticRecords
+    );
+    commitDomainState(nextState);
+    return true;
   };
 
   const updateLog = async (
@@ -540,127 +361,49 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     updates: Partial<PainLog>,
     reason: RevisionReason = 'edit'
   ): Promise<boolean> => {
-    const curLogs = logsRef.current;
-    const logToUpdate = curLogs.find((l) => l.id === id);
-    if (!logToUpdate || logToUpdate.deletedAt) return false;
-
-    const nowIso = new Date().toISOString();
-    const resolvedReason: RevisionReason =
-      updates.postMedIntensity !== undefined && reason === 'edit' ? 'post_med_eval' : reason;
-    const revision: PainLogRevision = {
-      editedAt: nowIso,
-      reason: resolvedReason,
-      previous: buildPainLogSnapshot(logToUpdate),
-    };
-
-    const nextPainQuality = updates.painQuality ?? logToUpdate.painQuality;
-    const nextRadiation = updates.radiation !== undefined ? updates.radiation : logToUpdate.radiation;
-    const nextTriggers = updates.triggers ?? logToUpdate.triggers;
-    const nextReliefFactors = updates.reliefFactors ?? logToUpdate.reliefFactors;
-    const nextRedFlags = updates.redFlags ?? logToUpdate.redFlags;
-    const nextBodyPartOverride =
-      updates.bodyPartOverride !== undefined ? updates.bodyPartOverride : logToUpdate.bodyPartOverride;
-
-    const updatedLog: PainLog = {
-      ...logToUpdate,
-      ...updates,
-      bodyPartOverrideIds:
-        updates.bodyPartOverride !== undefined && updates.bodyPartOverrideIds === undefined
-          ? resolveBodyPartIds(nextBodyPartOverride)
-          : updates.bodyPartOverrideIds ?? logToUpdate.bodyPartOverrideIds,
-      painQualityCodes:
-        updates.painQuality !== undefined && updates.painQualityCodes === undefined
-          ? resolvePqrstCodes('quality', nextPainQuality || [])
-          : updates.painQualityCodes ?? logToUpdate.painQualityCodes,
-      radiationCodes:
-        updates.radiation !== undefined && updates.radiationCodes === undefined
-          ? nextRadiation?.trim()
-            ? resolvePqrstCodes('radiation', [nextRadiation.trim()])
-            : []
-          : updates.radiationCodes ?? logToUpdate.radiationCodes,
-      triggerCodes:
-        updates.triggers !== undefined && updates.triggerCodes === undefined
-          ? resolvePqrstCodes('triggers', nextTriggers || [])
-          : updates.triggerCodes ?? logToUpdate.triggerCodes,
-      reliefFactorCodes:
-        updates.reliefFactors !== undefined && updates.reliefFactorCodes === undefined
-          ? resolvePqrstCodes('reliefFactors', nextReliefFactors || [])
-          : updates.reliefFactorCodes ?? logToUpdate.reliefFactorCodes,
-      redFlagCodes:
-        updates.redFlags !== undefined && updates.redFlagCodes === undefined
-          ? resolvePqrstCodes('redFlags', nextRedFlags || [])
-          : updates.redFlagCodes ?? logToUpdate.redFlagCodes,
-      prevSignature: logToUpdate.prevSignature || '',
-      chainIndex: logToUpdate.chainIndex,
-      signedAt: nowIso,
-      revisions: [...(logToUpdate.revisions || []), revision],
-    };
-    updatedLog.signature = await computeRecordSignature(updatedLog, updatedLog.prevSignature || '');
-
-    const next = curLogs.map((l) => (l.id === id ? updatedLog : l));
-    await persist(conditionsRef.current, next, diaryEntriesRef.current, diagnosticRecordsRef.current);
-    logsRef.current = next;
-    setLogs(getActiveLogsSorted(next));
+    const result = await updateLogCommand(getDomainState(), { id, updates, reason });
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      return false;
+    }
+    const { nextState } = result.data;
+    await persist(
+      nextState.conditions,
+      nextState.logs,
+      nextState.diaryEntries,
+      nextState.diagnosticRecords
+    );
+    commitDomainState(nextState);
     return true;
   };
 
   const deleteLog = async (id: string): Promise<boolean> => {
-    const curLogs = logsRef.current;
-    const logToDelete = curLogs.find((l) => l.id === id);
-    if (!logToDelete || logToDelete.deletedAt) return false;
-
-    // Soft-delete preserves the node in the SHA-256 audit chain so downstream prevSignature links remain unbroken.
-    const nowIso = new Date().toISOString();
-    const revision: PainLogRevision = {
-      editedAt: nowIso,
-      reason: 'soft_delete',
-      previous: buildPainLogSnapshot(logToDelete),
-    };
-    const softDeleted: PainLog = {
-      ...logToDelete,
-      deletedAt: nowIso,
-      signedAt: nowIso,
-      revisions: [...(logToDelete.revisions || []), revision],
-    };
-    softDeleted.signature = await computeRecordSignature(
-      softDeleted,
-      softDeleted.prevSignature || ''
+    const result = await deleteLogCommand(getDomainState(), { id });
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      return false;
+    }
+    const { nextState } = result.data;
+    await persist(
+      nextState.conditions,
+      nextState.logs,
+      nextState.diaryEntries,
+      nextState.diagnosticRecords
     );
-
-    const next = curLogs.map((l) => (l.id === id ? softDeleted : l));
-    await persist(conditionsRef.current, next, diaryEntriesRef.current, diagnosticRecordsRef.current);
-    logsRef.current = next;
-    setLogs(getActiveLogsSorted(next));
+    commitDomainState(nextState);
     return true;
   };
 
-  // Debounced Diary Entry saving using live refs to avoid overwriting concurrent log/condition changes
+  // Debounced Diary Entry saving using headless command + live refs to avoid race overwrites
   const saveDiaryEntry = (date: string, text: string) => {
-    const dateKey = toLocalYmd(date);
-    const curEntries = diaryEntriesRef.current;
-    const existingIndex = curEntries.findIndex((e) => e.date === dateKey);
-    const nextEntries = [...curEntries];
-
-    if (existingIndex >= 0) {
-      if (!text.trim()) {
-        nextEntries.splice(existingIndex, 1);
-      } else {
-        nextEntries[existingIndex] = {
-          date: dateKey,
-          text,
-          updatedAt: new Date().toISOString(),
-        };
-      }
-    } else if (text.trim()) {
-      nextEntries.push({
-        date: dateKey,
-        text,
-        updatedAt: new Date().toISOString(),
-      });
+    const result = saveDiaryEntryCommand(getDomainState(), { date, text });
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      return;
     }
-
-    diaryEntriesRef.current = nextEntries;
-    setDiaryEntries(nextEntries);
+    const { nextState } = result.data;
+    diaryEntriesRef.current = nextState.diaryEntries;
+    setDiaryEntries(nextState.diaryEntries);
 
     if (diaryDebounceTimer.current) {
       clearTimeout(diaryDebounceTimer.current);
@@ -672,8 +415,9 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         logsRef.current,
         diaryEntriesRef.current,
         diagnosticRecordsRef.current
-      ).catch((err) => {
+      ).catch((err: unknown) => {
         console.error('Failed to persist debounced diary entry:', err);
+        toast?.showToast(getErrorMessage(err, 'Failed to save diary entry.'), { variant: 'error' });
       });
     }, 400);
   };
@@ -1020,26 +764,19 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const addDiagnosticRecord = async (
     record: Omit<DiagnosticRecord, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<DiagnosticRecord> => {
-    const now = new Date().toISOString();
-    const prevDiagSig =
-      diagnosticRecordsRef.current.find((d) => Boolean(d.signature))?.signature || '';
-    const linkedCond = conditionsRef.current.find((c) => c.id === record.conditionId);
-    const created: DiagnosticRecord = {
-      ...record,
-      departmentId:
-        record.departmentId || resolveDiagnosticDepartmentId(record.department, linkedCond?.bodyPartIds),
-      diagnosisDate: normalizeLocalYmd(record.diagnosisDate),
-      id: crypto.randomUUID(),
-      createdAt: now,
-      updatedAt: now,
-      prevSignature: prevDiagSig,
-      signedAt: now,
-    };
-    created.signature = await computeDiagnosticSignature(created, prevDiagSig);
-    const nextDiagnostics = [created, ...diagnosticRecordsRef.current];
-    await persist(conditionsRef.current, logsRef.current, diaryEntriesRef.current, nextDiagnostics);
-    diagnosticRecordsRef.current = nextDiagnostics;
-    setDiagnosticRecords(getActiveDiagnostics(nextDiagnostics));
+    const result = await addDiagnosticRecordCommand(getDomainState(), record);
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      throw new Error(result.message);
+    }
+    const { nextState, record: created } = result.data;
+    await persist(
+      nextState.conditions,
+      nextState.logs,
+      nextState.diaryEntries,
+      nextState.diagnosticRecords
+    );
+    commitDomainState(nextState);
     return created;
   };
 
@@ -1047,65 +784,39 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     id: string,
     updates: Partial<DiagnosticRecord>
   ): Promise<boolean> => {
-    const curDiagnostics = diagnosticRecordsRef.current;
-    const target = curDiagnostics.find((d) => d.id === id);
-    if (!target || target.deletedAt) return false;
-
-    const now = new Date().toISOString();
-    const revision: DiagnosticRevision = {
-      editedAt: now,
-      reason: 'edit',
-      previous: buildDiagnosticSnapshot(target),
-    };
-    const updated: DiagnosticRecord = {
-      ...target,
-      ...updates,
-      diagnosisDate: normalizeLocalYmd(updates.diagnosisDate ?? target.diagnosisDate),
-      updatedAt: now,
-      signedAt: now,
-      prevSignature: target.prevSignature || '',
-      revisions: [...(target.revisions || []), revision],
-    };
-    updated.signature = await computeDiagnosticSignature(updated, updated.prevSignature || '');
-
-    const nextDiagnostics = curDiagnostics.map((d) => (d.id === id ? updated : d));
-    await persist(conditionsRef.current, logsRef.current, diaryEntriesRef.current, nextDiagnostics);
-    diagnosticRecordsRef.current = nextDiagnostics;
-    setDiagnosticRecords(getActiveDiagnostics(nextDiagnostics));
+    const result = await updateDiagnosticRecordCommand(getDomainState(), { id, updates });
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      return false;
+    }
+    const { nextState } = result.data;
+    await persist(
+      nextState.conditions,
+      nextState.logs,
+      nextState.diaryEntries,
+      nextState.diagnosticRecords
+    );
+    commitDomainState(nextState);
     return true;
   };
 
   const deleteDiagnosticRecord = async (id: string): Promise<boolean> => {
-    const curDiagnostics = diagnosticRecordsRef.current;
-    const target = curDiagnostics.find((d) => d.id === id);
-    if (!target || target.deletedAt) return false;
-
-    const now = new Date().toISOString();
-    const revision: DiagnosticRevision = {
-      editedAt: now,
-      reason: 'soft_delete',
-      previous: buildDiagnosticSnapshot(target),
-    };
-    const softDeleted: DiagnosticRecord = {
-      ...target,
-      deletedAt: now,
-      updatedAt: now,
-      signedAt: now,
-      prevSignature: target.prevSignature || '',
-      revisions: [...(target.revisions || []), revision],
-    };
-    softDeleted.signature = await computeDiagnosticSignature(
-      softDeleted,
-      softDeleted.prevSignature || ''
-    );
-
-    const nextDiagnostics = curDiagnostics.map((d) => (d.id === id ? softDeleted : d));
-    await persist(conditionsRef.current, logsRef.current, diaryEntriesRef.current, nextDiagnostics);
-    if (target.photoIds?.length) {
-      await Promise.all(target.photoIds.map((pid) => deleteEncryptedPhoto(pid)));
+    const result = await deleteDiagnosticRecordCommand(getDomainState(), { id });
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      return false;
     }
-    diagnosticRecordsRef.current = nextDiagnostics;
-    setDiagnosticRecords(getActiveDiagnostics(nextDiagnostics));
+    const { nextState, photoIdsToDelete } = result.data;
+    await persist(
+      nextState.conditions,
+      nextState.logs,
+      nextState.diaryEntries,
+      nextState.diagnosticRecords
+    );
+    if (photoIdsToDelete.length) {
+      await Promise.all(photoIdsToDelete.map((pid) => deleteEncryptedPhoto(pid)));
+    }
+    commitDomainState(nextState);
     return true;
   };
 
