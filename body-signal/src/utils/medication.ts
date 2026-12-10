@@ -31,8 +31,63 @@ export function normalizeMedicationNameDosage(
 }
 
 /**
+ * Collects normalized, deduplicated condition IDs linked to a medication preset.
+ * Reconciles both multi-condition `conditionIds` and legacy single `conditionId`.
+ */
+export function getMedicationConditionIds(
+  preset: Pick<MedicationPreset, 'conditionId' | 'conditionIds'>
+): string[] {
+  const seen = new Set<string>();
+  const rawList: Array<string | undefined | null> = [
+    ...(Array.isArray(preset.conditionIds) ? preset.conditionIds : []),
+    preset.conditionId,
+  ];
+  for (const raw of rawList) {
+    if (!raw || isUnassignedConditionId(raw)) continue;
+    seen.add(raw.trim());
+  }
+  return Array.from(seen);
+}
+
+export function isMedicationLinkedToCondition(
+  preset: Pick<MedicationPreset, 'conditionId' | 'conditionIds'>,
+  conditionId?: string | null
+): boolean {
+  if (isUnassignedConditionId(conditionId)) return false;
+  return getMedicationConditionIds(preset).includes(conditionId!.trim());
+}
+
+/**
+ * Synchronizes `conditionIds` and legacy `conditionId` (`conditionIds[0]`) on a MedicationPreset.
+ */
+export function normalizeMedicationConditionLinks(preset: MedicationPreset): MedicationPreset {
+  const linkedIds = getMedicationConditionIds(preset);
+  if (linkedIds.length === 0) {
+    if (preset.conditionId === undefined && preset.conditionIds === undefined) {
+      return preset;
+    }
+    const { conditionId: _cId, conditionIds: _cIds, ...rest } = preset;
+    void _cId;
+    void _cIds;
+    return rest;
+  }
+  const primaryId = linkedIds[0];
+  const alreadySynced =
+    preset.conditionId === primaryId &&
+    Array.isArray(preset.conditionIds) &&
+    preset.conditionIds.length === linkedIds.length &&
+    preset.conditionIds.every((id, idx) => id === linkedIds[idx]);
+  if (alreadySynced) return preset;
+  return {
+    ...preset,
+    conditionId: primaryId,
+    conditionIds: linkedIds,
+  };
+}
+
+/**
  * Prioritizes active medications linked to the given conditionId first,
- * followed by global presets (no conditionId), then other condition meds.
+ * followed by global presets (no linked condition), then other condition meds.
  */
 export function prioritizeConditionMedications(
   presets: MedicationPreset[],
@@ -43,8 +98,9 @@ export function prioritizeConditionMedications(
   const targetCondId = isUnassignedConditionId(conditionId) ? null : conditionId!.trim();
 
   const score = (p: MedicationPreset): number => {
-    if (targetCondId && p.conditionId === targetCondId) return 0;
-    if (!p.conditionId) return 1;
+    const linked = getMedicationConditionIds(p);
+    if (targetCondId && linked.includes(targetCondId)) return 0;
+    if (linked.length === 0) return 1;
     return 2;
   };
 
@@ -86,17 +142,44 @@ export function refillMedicationStock(
   };
 }
 
+/**
+ * Smart condition archival medication deactivation:
+ * Deactivates active medications linked to `conditionId` ONLY when no other
+ * active condition still shares the same medication.
+ */
 export function deactivateConditionMedications(
   presets: MedicationPreset[],
   conditionId: string,
-  endedAt: string
+  endedAt: string,
+  otherActiveConditionIds?: Iterable<string>
 ): MedicationPreset[] {
   if (isUnassignedConditionId(conditionId)) return presets;
-  return presets.map((p) =>
-    p.conditionId === conditionId && p.isActive !== false
-      ? { ...p, isActive: false, endedAt: p.endedAt || endedAt }
-      : p
-  );
+  const targetCondId = conditionId.trim();
+  const activeSet =
+    otherActiveConditionIds !== undefined
+      ? new Set(
+          Array.from(otherActiveConditionIds)
+            .map((id) => id.trim())
+            .filter((id) => id && !isUnassignedConditionId(id) && id !== targetCondId)
+        )
+      : null;
+
+  return presets.map((p) => {
+    if (p.isActive === false) return p;
+    const linkedIds = getMedicationConditionIds(p);
+    if (!linkedIds.includes(targetCondId)) return p;
+
+    const otherLinkedIds = linkedIds.filter((id) => id !== targetCondId);
+    const sharedWithOtherActive =
+      activeSet !== null
+        ? otherLinkedIds.some((id) => activeSet.has(id))
+        : otherLinkedIds.length > 0;
+
+    if (sharedWithOtherActive) {
+      return p;
+    }
+    return { ...p, isActive: false, endedAt: p.endedAt || endedAt };
+  });
 }
 
 const MEDICATION_KO_TO_EN: Record<string, string> = {

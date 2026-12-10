@@ -330,6 +330,7 @@ export const MedicationPresetSchema = z.object({
   name: z.string(),
   dosage: z.string().optional(),
   conditionId: z.string().optional(),
+  conditionIds: z.array(z.string()).optional(),
   isActive: z.boolean().optional().default(true),
   startedAt: z.string().optional(), // YYYY-MM-DD
   endedAt: z.string().optional(), // YYYY-MM-DD

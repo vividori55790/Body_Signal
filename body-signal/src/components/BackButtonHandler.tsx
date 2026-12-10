@@ -1,14 +1,15 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { App as CapApp } from '@capacitor/app';
 import { useAcutePain } from '../context/AcutePainContext';
 import { useSettings } from '../context/SettingsContext';
+import { useToast } from '../context/ToastContext';
 import { triggerHaptic } from '../utils/native';
 
 const DOUBLE_BACK_EXIT_WINDOW_MS = 2000;
 
 /**
- * Shared double-back-to-exit handler with toast prompt for Android hardware back button.
+ * Shared double-back-to-exit handler with global toast prompt for Android hardware back button.
  */
 function useDoubleBackExit(onFirstPress: () => void) {
   const lastBackPressRef = useRef<number>(0);
@@ -28,32 +29,16 @@ function useDoubleBackExit(onFirstPress: () => void) {
   }, [onFirstPress]);
 }
 
-const BackExitToast: React.FC<{ visible: boolean; message: string }> = ({ visible, message }) => {
-  if (!visible) return null;
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[10000] px-4 py-2.5 rounded-full bg-slate-900/95 dark:bg-slate-800/95 text-white text-xs font-bold shadow-xl border border-slate-700 whitespace-nowrap animate-in fade-in"
-    >
-      {message}
-    </div>
-  );
-};
-
 /**
  * Hardware back button handler while LockScreen or auth gate is active (never leaks routes).
  */
 export const LockedBackButtonHandler: React.FC = () => {
   const { t } = useSettings();
-  const [showToast, setShowToast] = useState(false);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { showToast } = useToast();
 
   const showPrompt = useCallback(() => {
-    setShowToast(true);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setShowToast(false), DOUBLE_BACK_EXIT_WINDOW_MS);
-  }, []);
+    showToast(t('backExitPrompt'), { variant: 'info', durationMs: DOUBLE_BACK_EXIT_WINDOW_MS });
+  }, [showToast, t]);
 
   const handleExitAttempt = useDoubleBackExit(showPrompt);
 
@@ -68,12 +53,11 @@ export const LockedBackButtonHandler: React.FC = () => {
       .catch(() => {});
 
     return () => {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (listenerHandle) listenerHandle.remove().catch(() => {});
     };
   }, [handleExitAttempt]);
 
-  return <BackExitToast visible={showToast} message={t('backExitPrompt')} />;
+  return null;
 };
 
 /**
@@ -84,14 +68,11 @@ export const BackButtonHandler: React.FC = () => {
   const navigate = useNavigate();
   const { isOpen: isAcuteOpen, closeAcute } = useAcutePain();
   const { t } = useSettings();
-  const [showToast, setShowToast] = useState(false);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { showToast } = useToast();
 
   const showPrompt = useCallback(() => {
-    setShowToast(true);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setShowToast(false), DOUBLE_BACK_EXIT_WINDOW_MS);
-  }, []);
+    showToast(t('backExitPrompt'), { variant: 'info', durationMs: DOUBLE_BACK_EXIT_WINDOW_MS });
+  }, [showToast, t]);
 
   const handleExitAttempt = useDoubleBackExit(showPrompt);
 
@@ -120,12 +101,11 @@ export const BackButtonHandler: React.FC = () => {
       .catch(() => {});
 
     return () => {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (listenerHandle) listenerHandle.remove().catch(() => {});
     };
   }, [isAcuteOpen, closeAcute, location.pathname, navigate, handleExitAttempt]);
 
-  return <BackExitToast visible={showToast} message={t('backExitPrompt')} />;
+  return null;
 };
 
 export default BackButtonHandler;

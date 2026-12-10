@@ -20,7 +20,10 @@ import {
   resolveBodyPartIds,
   resolvePqrstCodes,
 } from './clinicalTaxonomy';
-import { normalizeMedicationNameDosage } from './medication';
+import {
+  normalizeMedicationConditionLinks,
+  normalizeMedicationNameDosage,
+} from './medication';
 import {
   EncryptedPackage,
   SESSION_KEY_TOKEN,
@@ -791,9 +794,14 @@ function normalizeSettingsMedicationPresets(settingsObj: UserSettings): UserSett
   let changed = false;
   const normalized = settingsObj.medicationPresets.map((p) => {
     const split = normalizeMedicationNameDosage(p.name, p.dosage);
-    if (split.name !== p.name || split.dosage !== p.dosage) {
+    const withNameDosage =
+      split.name !== p.name || split.dosage !== p.dosage
+        ? { ...p, name: split.name, dosage: split.dosage }
+        : p;
+    const withLinks = normalizeMedicationConditionLinks(withNameDosage);
+    if (withLinks !== p) {
       changed = true;
-      return { ...p, name: split.name, dosage: split.dosage };
+      return withLinks;
     }
     return p;
   });

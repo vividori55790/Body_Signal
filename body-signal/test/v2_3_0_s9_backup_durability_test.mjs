@@ -217,8 +217,9 @@ try {
         assert.match(settingsSrc, /format:\s*'v2'/);
         assert.match(settingsSrc, /reloadSettings\(\)/);
         assert.match(settingsSrc, /overwrites existing local records/);
-        assert.match(healthSrc, /resolveDiagnosticDepartmentId/);
-        assert.match(healthSrc, /painQualityCodes:/);
+        const domainCmdSrc = fs.readFileSync(path.join(ROOT, 'src/domain/commands.ts'), 'utf8');
+        assert.match(healthSrc + '\n' + domainCmdSrc, /resolveDiagnosticDepartmentId/);
+        assert.match(healthSrc + '\n' + domainCmdSrc, /painQualityCodes:/);
       },
     },
   ];
