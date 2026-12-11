@@ -6,6 +6,7 @@ import { useHealth } from '../context/HealthContext';
 import { useAcutePain } from '../context/AcutePainContext';
 import { UNASSIGNED_CONDITION_ID } from '../types/health';
 import { triggerHaptic } from '../utils/native';
+import DevSeedBar from './DevSeedBar';
 
 export const Layout: React.FC = () => {
   const { settings, resolvedLanguage, t } = useSettings();
@@ -29,6 +30,9 @@ export const Layout: React.FC = () => {
       <main className="flex-1 w-full max-w-md mx-auto">
         <Outlet />
       </main>
+
+      {/* Local Vite DEV-only dummy data seeder (tree-shaken in production builds) */}
+      {import.meta.env.DEV && <DevSeedBar />}
 
       {/* 1초 급성 통증 입력 플로팅 SOS 위젯 */}
       {settings.quickSosEnabled === true && (
