@@ -723,14 +723,14 @@ export const ConditionDetailPage: React.FC = () => {
                   triggerHaptic();
                   navigate('/diagnostics');
                 }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-semantic-accent-soft border border-[var(--accent-ring)] text-[11px] font-bold transition-colors"
+                className="w-full flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-3 py-2 rounded-xl bg-semantic-accent-soft border border-[var(--accent-ring)] text-fluid-meta font-bold text-left transition-colors"
               >
-                <FileCheck2 size={12} className="shrink-0" />
-                <span>{rec.diagnosisDate}</span>
+                <FileCheck2 size={13} className="shrink-0" />
+                <span className="whitespace-nowrap tabular-nums">{rec.diagnosisDate}</span>
                 <span className="opacity-70">·</span>
-                <span className="truncate max-w-[140px]">{rec.diagnosisName}</span>
+                <span>{rec.diagnosisName}</span>
                 {rec.hospitalName && (
-                  <span className="text-[10px] font-semibold opacity-75">({rec.hospitalName})</span>
+                  <span className="font-semibold opacity-80">({rec.hospitalName})</span>
                 )}
               </button>
             ))}

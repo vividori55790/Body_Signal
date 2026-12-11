@@ -195,7 +195,7 @@ export const Layout: React.FC = () => {
               <div
                 aria-hidden="true"
                 data-testid="nav-scrub-thumb"
-                className="pointer-events-none absolute top-0.5 bottom-0.5 rounded-full bg-semantic-accent-soft border border-semantic-accent shadow-sm transition-[left] duration-75 ease-out"
+                className="pointer-events-none absolute top-0.5 bottom-0.5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-ring)] shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_4px_14px_-4px_var(--accent-ring)] transition-[left] duration-75 ease-out"
                 style={{
                   left: `${scrubThumbPct}%`,
                   width: `${slotWidthPct}%`,

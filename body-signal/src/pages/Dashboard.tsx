@@ -491,7 +491,7 @@ export const DashboardPage: React.FC = () => {
             padding="sm"
             className="border-amber-300 dark:border-amber-700/80 flex flex-wrap items-center justify-between gap-2.5"
           >
-            <div className="min-w-0 flex-1">
+            <div className="min-w-[11rem] flex-1">
               <div className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
                 <p className="text-fluid-body font-extrabold text-amber-950 dark:text-amber-200">
