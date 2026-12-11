@@ -58,6 +58,9 @@ import {
   generateRecoveryCodes,
   verifyTotpCode,
 } from '../utils/totp';
+import { copySensitiveText } from '../utils/clipboard';
+import { isNativeAndroidSecureAuth } from '../utils/secureAuthBridge';
+import { VaultSecretMode } from '../utils/storage';
 
 type SettingsSection = 'root' | 'general' | 'security' | 'presets' | 'data' | 'labs';
 
@@ -114,6 +117,9 @@ export const SettingsPage: React.FC = () => {
   const {
     isPinSet,
     pinLengthHint,
+    secretMode,
+    isHardwareBound,
+    kdfIterations,
     isOsCredentialOnly,
     setupNewPin,
     isBiometricAvailable,
@@ -124,13 +130,16 @@ export const SettingsPage: React.FC = () => {
     disableTotp,
     unlockApp,
     beginExternalPickerGrace,
+    endExternalPickerGrace,
   } = useAuth();
+  const isNativeAndroid = isNativeAndroidSecureAuth();
   const { requestAuthorizedDelete, authModal: deleteAuthModal } = useAuthorizedDelete();
 
   // Modals state
   const [pinModalMode, setPinModalMode] = useState<'set' | 'change' | 'unlock' | null>(null);
+  const [pinTargetSecretMode, setPinTargetSecretMode] = useState<VaultSecretMode>('pin6');
   const [pendingSecurityAction, setPendingSecurityAction] = useState<
-    'toggleBiometric' | 'changePin' | 'disableTotp' | null
+    'toggleBiometric' | 'changePin' | 'switchPassphrase' | 'enableTotp' | 'disableTotp' | null
   >(null);
   const [osRecoveryPinModal, setOsRecoveryPinModal] = useState<string | null>(null);
   const [csvWarningModalOpen, setCsvWarningModalOpen] = useState(false);
@@ -240,9 +249,10 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleChangePin = () => {
+  const handleChangePin = (targetMode: VaultSecretMode = 'pin6') => {
     triggerHaptic();
-    setPendingSecurityAction('changePin');
+    setPinTargetSecretMode(targetMode);
+    setPendingSecurityAction(targetMode === 'passphrase' ? 'switchPassphrase' : 'changePin');
     setPinModalMode('unlock');
   };
 
@@ -254,11 +264,20 @@ export const SettingsPage: React.FC = () => {
           ? 'Please set an app lock PIN before enabling biometrics.'
           : '생체인증을 등록하려면 먼저 앱 잠금 PIN을 설정해야 합니다.'
       );
+      setPinTargetSecretMode('pin6');
       setPinModalMode('set');
       return;
     }
     setPendingSecurityAction('toggleBiometric');
     setPinModalMode('unlock');
+  };
+
+  const closeTotpSetupModal = () => {
+    setTotpModalOpen(false);
+    setTotpSecret('');
+    setTotpRecoveryCodes([]);
+    setTotpVerifyCode('');
+    setTotpSetupError('');
   };
 
   const handleToggleTotp = () => {
@@ -274,11 +293,9 @@ export const SettingsPage: React.FC = () => {
       setPinModalMode('unlock');
       return;
     }
-    setTotpSecret(generateTotpSecret());
-    setTotpRecoveryCodes(generateRecoveryCodes(8));
-    setTotpVerifyCode('');
-    setTotpSetupError('');
-    setTotpModalOpen(true);
+    // Require primary credential re-verification before exposing new TOTP seed/recovery codes
+    setPendingSecurityAction('enableTotp');
+    setPinModalMode('unlock');
   };
 
   const confirmEnableTotp = async () => {
@@ -290,10 +307,7 @@ export const SettingsPage: React.FC = () => {
       return;
     }
     await enableTotp(totpSecret, totpRecoveryCodes);
-    setTotpModalOpen(false);
-    setTotpSecret('');
-    setTotpRecoveryCodes([]);
-    setTotpVerifyCode('');
+    closeTotpSetupModal();
     showToast(isEn ? 'Two-Factor Authentication (TOTP 2FA) enabled.' : '2단계 인증(TOTP 2FA)이 활성화되었습니다.');
   };
 
@@ -315,8 +329,24 @@ export const SettingsPage: React.FC = () => {
   };
 
   const confirmEncryptedExport = async () => {
-    if (backupPassphrase.length < 6) {
-      setBackupError(isEn ? 'Passphrase must be at least 6 characters.' : '백업 암호는 최소 6자 이상이어야 합니다.');
+    if (backupPassphrase.length < 10) {
+      setBackupError(
+        isEn
+          ? 'Backup passphrase must be at least 10 characters for offline brute-force protection.'
+          : '오프라인 암호 해독 방어를 위해 백업 암호는 최소 10자 이상이어야 합니다.'
+      );
+      return;
+    }
+    const backupClasses =
+      Number(/[a-zA-Z]/.test(backupPassphrase)) +
+      Number(/\d/.test(backupPassphrase)) +
+      Number(/[^a-zA-Z0-9\s]/.test(backupPassphrase));
+    if (backupClasses < 2) {
+      setBackupError(
+        isEn
+          ? 'Combine at least 2 of letters, numbers, and symbols for backup security.'
+          : '백업 보안을 위해 영문, 숫자, 특수문자 중 2가지 이상을 조합해 주세요.'
+      );
       return;
     }
     if (backupPassphrase !== backupPassphraseConfirm) {
@@ -432,6 +462,7 @@ export const SettingsPage: React.FC = () => {
     } catch (err: unknown) {
       showToast(getErrorMessage(err, isEn ? 'Could not read backup file.' : '백업 파일을 읽을 수 없습니다.'));
     } finally {
+      endExternalPickerGrace();
       e.target.value = '';
     }
   };
@@ -469,17 +500,28 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const confirmRestoreBackup = async () => {
+  const confirmRestoreBackup = () => {
     if (!importPreviewData) return;
-    try {
-      triggerHaptic();
-      await importBackupJson(importPreviewData.jsonStr);
-      await reloadSettings();
-      resetBackupModal();
-      showToast(isEn ? 'Backup restored successfully.' : '백업이 복원되었습니다.');
-    } catch (err: unknown) {
-      setBackupError(getErrorMessage(err, isEn ? 'Failed to restore backup.' : '백업 복원에 실패했습니다.'));
-    }
+    const payloadToRestore = importPreviewData.jsonStr;
+    requestAuthorizedDelete({
+      title: isEn ? 'Authorize Backup Restore' : '백업 복원 본인 확인',
+      description: isEn
+        ? 'Restoring a backup replaces all local health records and presets on this device. Verify your identity to continue.'
+        : '백업을 복원하면 현재 기기의 모든 건강 기록과 프리셋이 교체됩니다. 계속하려면 본인 인증을 완료해 주세요.',
+      onAuthorized: async () => {
+        try {
+          triggerHaptic();
+          await importBackupJson(payloadToRestore);
+          await reloadSettings();
+          resetBackupModal();
+          showToast(isEn ? 'Backup restored successfully.' : '백업이 복원되었습니다.');
+        } catch (err: unknown) {
+          setBackupError(
+            getErrorMessage(err, isEn ? 'Failed to restore backup.' : '백업 복원에 실패했습니다.')
+          );
+        }
+      },
+    });
   };
 
   const handleReset = () => {
@@ -1076,9 +1118,13 @@ export const SettingsPage: React.FC = () => {
                       ? isEn
                         ? 'OS Biometrics · 16-Digit Emergency Recovery PIN Active'
                         : 'OS 생체인증 · 16자리 비상 복구 PIN 활성'
+                      : secretMode === 'passphrase'
+                      ? isEn
+                        ? `AES-256-GCM · Alphanumeric Passphrase (${Math.round(kdfIterations / 1000)}k PBKDF2)`
+                        : `AES-256-GCM · 장문 암호문 보호 (${Math.round(kdfIterations / 1000)}k PBKDF2)`
                       : isEn
-                      ? 'Mandatory AES-256 6-Digit PIN Protection'
-                      : 'AES-256 6자리 필수 데이터 잠금'}
+                      ? `Mandatory AES-256 6-Digit PIN (${Math.round(kdfIterations / 1000)}k PBKDF2)`
+                      : `AES-256 6자리 필수 데이터 잠금 (${Math.round(kdfIterations / 1000)}k PBKDF2)`}
                   </span>
                 </div>
               </div>
@@ -1088,14 +1134,53 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             {isPinSet && (
-              <button
-                type="button"
-                onClick={handleChangePin}
-                className="w-full text-left p-3.5 flex items-center justify-between gap-2 hover:bg-white/40 dark:hover:bg-slate-800/40 text-fluid-body font-bold text-semantic-accent"
-              >
-                <span>{t('changePin')} ({isEn ? '6-digit' : '6자리'})</span>
-                <ChevronRight size={16} className="shrink-0" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleChangePin('pin6')}
+                  className="w-full text-left p-3.5 flex items-center justify-between gap-2 hover:bg-white/40 dark:hover:bg-slate-800/40 text-fluid-body font-bold text-semantic-accent"
+                >
+                  <span>
+                    {secretMode === 'passphrase'
+                      ? isEn
+                        ? 'Switch to 6-Digit PIN'
+                        : '6자리 숫자 PIN으로 변경'
+                      : `${t('changePin')} (${isEn ? '6-digit' : '6자리'})`}
+                  </span>
+                  <ChevronRight size={16} className="shrink-0" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangePin('passphrase')}
+                  className="w-full text-left p-3.5 flex items-center justify-between gap-2 hover:bg-white/40 dark:hover:bg-slate-800/40 text-fluid-body font-bold text-slate-700 dark:text-slate-200"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="block">
+                      {secretMode === 'passphrase'
+                        ? isEn
+                          ? 'Change Vault Passphrase (8–64 chars)'
+                          : '장문 암호문 변경 (8~64자)'
+                        : isEn
+                        ? 'Upgrade to Vault Passphrase (Recommended for Web/PC)'
+                        : '장문 암호문(영문+숫자/기호)으로 강화'}
+                    </span>
+                    <span className="text-fluid-meta font-normal text-slate-500 dark:text-slate-400 block">
+                      {isEn
+                        ? 'Strong offline brute-force resistance across mobile, tablet & laptop'
+                        : '웹·태블릿·노트북 환경에서도 오프라인 해독을 방어합니다'}
+                    </span>
+                  </div>
+                  <ChevronRight size={16} className="shrink-0 text-slate-400" />
+                </button>
+              </>
+            )}
+
+            {isPinSet && !isBiometricAvailable && !isNativeAndroid && (
+              <div className="p-3.5 bg-[var(--morph-bg-muted)] text-fluid-meta text-slate-500 dark:text-slate-400 leading-relaxed">
+                {isEn
+                  ? 'Web Biometric Unlock is disabled on browsers without WebAuthn PRF hardware key derivation so your PIN is never stored beside a plaintext browser key. Native Android APK supports hardware KeyStore biometrics.'
+                  : '웹 브라우저 생체인증은 WebAuthn PRF 하드웨어 키 파생이 지원되지 않는 환경에서 평문 키 유출을 막기 위해 비활성화됩니다. Android APK에서는 하드웨어 KeyStore 생체인증을 지원합니다.'}
+              </div>
             )}
 
             {isPinSet && isBiometricAvailable && (
@@ -1170,14 +1255,42 @@ export const SettingsPage: React.FC = () => {
                     {isEn ? 'Screenshot & Assistant Context Shield' : '스크린샷 · Gemini 공유 차단'}
                   </span>
                   <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
-                    {isEn
-                      ? 'FLAG_SECURE & Assist context always blocked'
-                      : 'FLAG_SECURE · Assist 컨텍스트 상시 차단'}
+                    {isNativeAndroid
+                      ? isEn
+                        ? 'FLAG_SECURE & Assist context active on Android APK'
+                        : 'Android APK에서 FLAG_SECURE · Assist 컨텍스트 상시 차단'
+                      : isEn
+                      ? 'Android APK only (Web browsers cannot enforce OS FLAG_SECURE)'
+                      : 'Android APK 전용 (웹 브라우저는 OS 캡처 차단을 지원하지 않음)'}
                   </span>
                 </div>
               </div>
-              <span className="ui-badge bg-semantic-accent-soft shrink-0">
-                ON
+              <span className={`ui-badge shrink-0 ${isNativeAndroid ? 'bg-semantic-accent-soft' : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'}`}>
+                {isNativeAndroid ? 'ON' : isEn ? 'APK ONLY' : 'APK 전용'}
+              </span>
+            </div>
+
+            <div className="p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0 flex-1">
+                <span className="font-bold text-fluid-body block">
+                  {isEn ? 'Vault Cryptography Posture' : '금고 암호화 · 하드웨어 격리 상태'}
+                </span>
+                <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
+                  {isNativeAndroid
+                    ? isHardwareBound
+                      ? isEn
+                        ? `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore Hardware Pepper · Zero INTERNET permission`
+                        : `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore 하드웨어 페퍼 · INTERNET 권한 0개`
+                      : isEn
+                      ? `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · Zero INTERNET permission`
+                      : `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · INTERNET 권한 0개`
+                    : isEn
+                    ? `Web PWA · AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k (Use 10+ char passphrase for offline resistance)`
+                    : `Web PWA · AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k (오프라인 방어를 위해 장문 암호문 권장)`}
+                </span>
+              </div>
+              <span className={`ui-badge shrink-0 ${isHardwareBound ? 'bg-semantic-accent-soft' : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
+                {isHardwareBound ? (isEn ? 'TEE/StrongBox' : '하드웨어 결합') : isEn ? 'Software KDF' : '소프트웨어 KDF'}
               </span>
             </div>
           </SurfaceCard>
@@ -1641,7 +1754,7 @@ export const SettingsPage: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => setTotpModalOpen(false)}
+            onClick={closeTotpSetupModal}
             className="fixed inset-0 z-[9998] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
           >
             <div
@@ -1655,7 +1768,7 @@ export const SettingsPage: React.FC = () => {
                     {isEn ? 'Set Up 2FA (TOTP)' : '2단계 인증 (OTP 2FA) 설정'}
                   </h3>
                 </div>
-                <button type="button" onClick={() => setTotpModalOpen(false)} className="text-slate-400">
+                <button type="button" onClick={closeTotpSetupModal} className="text-slate-400">
                   <X size={18} />
                 </button>
               </div>
@@ -1671,15 +1784,16 @@ export const SettingsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard?.writeText(buildOtpAuthUri(totpSecret));
-                      showToast(
-                        isEn
-                          ? 'OTP URI copied (clipboard clears in 60s).'
-                          : 'OTP 등록 URI가 복사되었습니다. (60초 후 자동 비움)'
-                      );
-                      setTimeout(() => {
-                        navigator.clipboard?.writeText('').catch(() => {});
-                      }, 60_000);
+                      void copySensitiveText(buildOtpAuthUri(totpSecret), {
+                        ttlMs: 60_000,
+                        label: 'Bignal OTP URI',
+                      }).then(() => {
+                        showToast(
+                          isEn
+                            ? 'OTP URI copied privately (auto-clears in 60s).'
+                            : 'OTP 등록 URI가 보안 복사되었습니다. (60초 후 자동 비움)'
+                        );
+                      });
                     }}
                     className="shrink-0 px-2 py-1 rounded bg-teal-700 text-white text-[10px] font-bold flex items-center gap-1"
                   >
@@ -1696,11 +1810,12 @@ export const SettingsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard?.writeText(totpRecoveryCodes.join('\n'));
-                      showToast(t('totpRecoveryCodesCopied'));
-                      setTimeout(() => {
-                        navigator.clipboard?.writeText('').catch(() => {});
-                      }, 60_000);
+                      void copySensitiveText(totpRecoveryCodes.join('\n'), {
+                        ttlMs: 60_000,
+                        label: 'Bignal Recovery Codes',
+                      }).then(() => {
+                        showToast(t('totpRecoveryCodesCopied'));
+                      });
                     }}
                     className="px-2 py-1 rounded bg-amber-600 text-white text-[10px] font-bold flex items-center gap-1"
                   >
@@ -1752,18 +1867,23 @@ export const SettingsPage: React.FC = () => {
           document.body
         )}
 
-      {/* PIN Setup/Change/Unlock Verification Modal */}
+      {/* PIN / Passphrase Setup/Change/Unlock Verification Modal */}
       {pinModalMode && (
         <PinModal
           isOpen={true}
           mode={pinModalMode}
+          secretMode={pinModalMode === 'unlock' ? secretMode : pinTargetSecretMode}
           expectedLength={pinLengthHint}
           title={
             pinModalMode === 'unlock'
-              ? pendingSecurityAction === 'changePin'
+              ? pendingSecurityAction === 'changePin' || pendingSecurityAction === 'switchPassphrase'
                 ? isEn
-                  ? 'Verify Current PIN'
-                  : '현재 PIN 확인'
+                  ? 'Verify Current Credential'
+                  : '현재 잠금 비밀번호 확인'
+                : pendingSecurityAction === 'enableTotp'
+                ? isEn
+                  ? 'Verify Identity to Enable 2FA'
+                  : '2단계 인증 설정을 위한 본인 확인'
                 : pendingSecurityAction === 'disableTotp'
                 ? isEn
                   ? 'Verify Identity to Disable 2FA'
@@ -1771,18 +1891,30 @@ export const SettingsPage: React.FC = () => {
                 : isEn
                 ? 'Verify Identity for Biometrics'
                 : '생체인증 설정을 위한 본인 확인'
+              : pinTargetSecretMode === 'passphrase'
+              ? isEn
+                ? 'Set Vault Passphrase'
+                : '장문 암호문 설정'
               : undefined
           }
           onSuccess={async (enteredPin) => {
             if (pinModalMode === 'unlock') {
               const res = await unlockApp(enteredPin);
               if (!res.success) {
-                showToast(res.message || (isEn ? 'Incorrect PIN.' : 'PIN이 일치하지 않습니다.'));
+                showToast(res.message || (isEn ? 'Incorrect credential.' : 'PIN/암호가 일치하지 않습니다.'));
                 return;
               }
-              if (pendingSecurityAction === 'changePin') {
+              if (pendingSecurityAction === 'changePin' || pendingSecurityAction === 'switchPassphrase') {
                 setPendingSecurityAction(null);
                 setPinModalMode('change');
+              } else if (pendingSecurityAction === 'enableTotp') {
+                setPendingSecurityAction(null);
+                setPinModalMode(null);
+                setTotpSecret(generateTotpSecret());
+                setTotpRecoveryCodes(generateRecoveryCodes(8));
+                setTotpVerifyCode('');
+                setTotpSetupError('');
+                setTotpModalOpen(true);
               } else if (pendingSecurityAction === 'disableTotp') {
                 setPendingSecurityAction(null);
                 setPinModalMode(null);
@@ -1810,14 +1942,16 @@ export const SettingsPage: React.FC = () => {
               }
               return;
             }
-            const { biometricSynced } = await setupNewPin(enteredPin);
+            const { biometricSynced } = await setupNewPin(enteredPin, {
+              secretMode: pinTargetSecretMode,
+            });
             setPinModalMode(null);
             showToast(
               biometricSynced
                 ? t('pinSetSuccess')
                 : isEn
-                ? 'PIN changed, but biometrics were disabled because re-enrollment was cancelled.'
-                : 'PIN이 변경되었으나 생체인증 재등록이 취소되어 생체인증이 비활성화되었습니다.'
+                ? 'Credential changed, but biometrics were disabled because re-enrollment was cancelled.'
+                : '암호가 변경되었으나 생체인증 재등록이 취소되어 생체인증이 비활성화되었습니다.'
             );
           }}
           onCancel={() => {

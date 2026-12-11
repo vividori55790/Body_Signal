@@ -3,9 +3,19 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   base: './',
   plugins: [
+    {
+      name: 'bignal-dev-csp-hmr',
+      transformIndexHtml(html) {
+        if (command !== 'serve') return html
+        return html.replace(
+          "connect-src 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:*;",
+          "connect-src 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*;"
+        )
+      },
+    },
     react(),
     VitePWA({
       // Disable automatic SW registration script so Capacitor Android APK updates never serve stale cached chunks
@@ -62,6 +72,7 @@ export default defineConfig({
     }),
   ],
   build: {
+    sourcemap: false,
     rollupOptions: {
       output: {
         manualChunks: {
@@ -73,4 +84,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

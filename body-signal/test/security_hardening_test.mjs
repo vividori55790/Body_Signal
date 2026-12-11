@@ -37,6 +37,8 @@ const tests = [
       const bio = read('src/utils/biometrics.ts');
       assert.match(bio, /if\s*\(mockModeOverride === true\)\s*\{\s*authType = 'mock'/);
       assert.match(bio, /if\s*\(mockModeOverride !== true\)\s*\{\s*if\s*\(\s*meta\.authenticatorType !== 'webauthn'/);
+      assert.match(bio, /isWebAuthnPrfSupported/);
+      assert.doesNotMatch(bio, /localStorage\.setItem\('bs-biometric-meta-v1'/);
       assert.doesNotMatch(bio, /WebAuthn registration fallback to device key token/);
       assert.doesNotMatch(bio, /Fallback: check credentials container in secure context/);
     },
@@ -97,7 +99,7 @@ const tests = [
       const settings = read('src/pages/Settings.tsx');
       assert.match(settings, /encryptBackupWithPassphrase/);
       assert.match(settings, /decryptBackupWithPassphrase/);
-      assert.match(settings, /backupPassphrase\.length < 6/);
+      assert.match(settings, /backupPassphrase\.length < 10/);
       assert.match(settings, /importPreview/);
     },
   },
@@ -320,7 +322,8 @@ const tests = [
 
       const storageSrc = read('src/utils/storage.ts');
       assert.match(storageSrc, /localStorage\.removeItem\(LEGACY_STORAGE_KEY\)/);
-      assert.match(storageSrc, /encryptWithDeviceKey\(JSON\.stringify\(settings\),\s*deviceKey\)/);
+      assert.match(storageSrc, /encryptWithDeviceKey\(/);
+      assert.match(storageSrc, /user_settings_private/);
       assert.match(storageSrc, /isEncryptedPackage\(stored\)/);
       assert.match(storageSrc, /decryptWithDeviceKey\(stored,\s*deviceKey\)/);
 
@@ -354,13 +357,17 @@ const tests = [
       const indexHtml = read('index.html');
       assert.match(indexHtml, /http-equiv="Content-Security-Policy"/);
       assert.doesNotMatch(indexHtml, /connect-src[^"]*https:;/);
+      assert.doesNotMatch(indexHtml, /ws:\/\/localhost/);
+      assert.match(indexHtml, /frame-src 'none'/);
 
       const appGradle = read('android/app/build.gradle');
       assert.match(appGradle, /minifyEnabled true/);
       assert.match(appGradle, /shrinkResources true/);
 
       const proguard = read('android/app/proguard-rules.pro');
-      assert.match(proguard, /com\.bodysignal\.app\.\*\*/);
+      assert.match(proguard, /com\.bodysignal\.app\.MainActivity/);
+      assert.match(proguard, /com\.bodysignal\.app\.SecureAuthPlugin/);
+      assert.doesNotMatch(proguard, /com\.bodysignal\.app\.\*\*/);
       assert.match(proguard, /com\.getcapacitor\.PluginMethod/);
     },
   },

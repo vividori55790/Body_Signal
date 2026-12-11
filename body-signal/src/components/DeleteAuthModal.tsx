@@ -17,6 +17,7 @@ export function useAuthorizedDelete() {
     isPinSet,
     isBiometricEnabled,
     pinLengthHint,
+    secretMode,
     lockoutRemainingMs,
     verifySensitiveActionPin,
     verifySensitiveActionBiometric,
@@ -205,6 +206,7 @@ export function useAuthorizedDelete() {
       <PinModal
         isOpen={Boolean(pendingRequest && showPinPrompt)}
         mode="unlock"
+        secretMode={secretMode}
         cancellable={true}
         expectedLength={pinLengthHint}
         title={isEn ? 'Verify PIN to Delete' : '삭제 본인 확인 (PIN)'}

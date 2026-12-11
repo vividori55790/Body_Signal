@@ -2,13 +2,21 @@ package com.bodysignal.app;
 
 import android.app.Activity;
 import android.app.KeyguardManager;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PersistableBundle;
+import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
+import android.security.keystore.StrongBoxUnavailableException;
 import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
@@ -25,10 +33,12 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.concurrent.Executor;
 
 import javax.crypto.Cipher;
@@ -43,6 +53,7 @@ public class SecureAuthPlugin extends Plugin {
     private static final String BIO_KEY_ALIAS_ALT = "bignal_bio_pin_key_alt";
     private static final String LEGACY_CRED_KEY_ALIAS = "bignal_legacy_cred_pin_key";
     private static final String DEVICE_KEY_ALIAS = "bignal_device_wrap_key";
+    private static final String VAULT_PEPPER_KEY_ALIAS = "bignal_vault_pepper_wrap_key";
     private static final String PREFS_NAME = "bignal_secure_keystore_prefs";
     private static final String PREF_BIO_CT = "bio_pin_ct";
     private static final String PREF_BIO_IV = "bio_pin_iv";
@@ -52,8 +63,21 @@ public class SecureAuthPlugin extends Plugin {
     private static final String PREF_BIO_ENROLLED_AT = "bio_enrolled_at";
     private static final String PREF_DEVICE_KEY_CT = "device_key_ct";
     private static final String PREF_DEVICE_KEY_IV = "device_key_iv";
+    private static final String PREF_VAULT_PEPPER_CT = "vault_pepper_ct";
+    private static final String PREF_VAULT_PEPPER_IV = "vault_pepper_iv";
+    private static final String PREF_VAULT_PEPPER_STRONGBOX = "vault_pepper_strongbox";
+    private static final String PREF_LOCK_FAILED = "pin_lock_failed";
+    private static final String PREF_LOCK_CONSECUTIVE = "pin_lock_consecutive";
+    private static final String PREF_LOCK_ELAPSED_UNTIL = "pin_lock_elapsed_until";
+    private static final String PREF_LOCK_WALL_UNTIL = "pin_lock_wall_until";
+    private static final int PIN_MAX_ATTEMPTS = 5;
+    private static final long PIN_BASE_LOCKOUT_MS = 30_000L;
+    private static final long PIN_MAX_LOCKOUT_MS = 15 * 60_000L;
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int GCM_TAG_BITS = 128;
+
+    private final Handler clipboardHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingClipboardClear = null;
 
     private SharedPreferences getPrefs() {
         return getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -102,6 +126,10 @@ public class SecureAuthPlugin extends Plugin {
                 .setKeySize(256)
                 .setUserAuthenticationRequired(true)
                 .setInvalidatedByBiometricEnrollment(true);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                builder.setUnlockedDeviceRequired(true);
+            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 int authTypes = allowDeviceCredential
@@ -182,29 +210,65 @@ public class SecureAuthPlugin extends Plugin {
         }
     }
 
-    private SecretKey getOrCreateDeviceWrapKey() throws Exception {
+    private SecretKey generateHardwareWrapKey(String alias, boolean tryStrongBox, boolean[] strongBoxOut) throws Exception {
         KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
         keyStore.load(null);
 
-        if (!keyStore.containsAlias(DEVICE_KEY_ALIAS)) {
-            KeyGenerator keyGenerator = KeyGenerator.getInstance(
-                KeyProperties.KEY_ALGORITHM_AES,
-                ANDROID_KEYSTORE
-            );
-            KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
-                DEVICE_KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .setUserAuthenticationRequired(false)
-                .build();
-            keyGenerator.init(spec);
-            return keyGenerator.generateKey();
+        if (keyStore.containsAlias(alias)) {
+            return ((KeyStore.SecretKeyEntry) keyStore.getEntry(alias, null)).getSecretKey();
         }
 
-        return ((KeyStore.SecretKeyEntry) keyStore.getEntry(DEVICE_KEY_ALIAS, null)).getSecretKey();
+        if (tryStrongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                KeyGenerator sbGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);
+                KeyGenParameterSpec sbSpec = new KeyGenParameterSpec.Builder(
+                    alias,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .setUserAuthenticationRequired(false)
+                    .setUnlockedDeviceRequired(true)
+                    .setIsStrongBoxBacked(true)
+                    .build();
+                sbGen.init(sbSpec);
+                SecretKey key = sbGen.generateKey();
+                if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = true;
+                return key;
+            } catch (StrongBoxUnavailableException ignored) {
+                // Fall back to hardware-backed TEE AndroidKeyStore on devices without StrongBox
+            } catch (RuntimeException ignored) {
+                // Fall back to hardware-backed TEE AndroidKeyStore on OEM KeyStore StrongBox quirks
+            }
+        }
+
+        KeyGenerator keyGenerator = KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_AES,
+            ANDROID_KEYSTORE
+        );
+        KeyGenParameterSpec.Builder builder = new KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setUserAuthenticationRequired(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setUnlockedDeviceRequired(true);
+        }
+        keyGenerator.init(builder.build());
+        if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = false;
+        return keyGenerator.generateKey();
+    }
+
+    private SecretKey getOrCreateDeviceWrapKey() throws Exception {
+        return generateHardwareWrapKey(DEVICE_KEY_ALIAS, true, null);
+    }
+
+    private SecretKey getOrCreateVaultPepperWrapKey(boolean[] strongBoxOut) throws Exception {
+        return generateHardwareWrapKey(VAULT_PEPPER_KEY_ALIAS, true, strongBoxOut);
     }
 
     private void clearBioState() {
@@ -301,7 +365,13 @@ public class SecureAuthPlugin extends Plugin {
                                         return;
                                     }
 
-                                    byte[] encrypted = authCipher.doFinal(pin.getBytes(StandardCharsets.UTF_8));
+                                    byte[] pinBytes = pin.getBytes(StandardCharsets.UTF_8);
+                                    byte[] encrypted;
+                                    try {
+                                        encrypted = authCipher.doFinal(pinBytes);
+                                    } finally {
+                                        Arrays.fill(pinBytes, (byte) 0);
+                                    }
                                     byte[] iv = authCipher.getIV();
 
                                     getPrefs().edit()
@@ -437,9 +507,8 @@ public class SecureAuthPlugin extends Plugin {
         String title = call.getString("title", "생체인증 잠금 해제");
         String subtitle = call.getString("subtitle", "건강 데이터 접근을 위해 본인 인증이 필요합니다.");
         String negativeButtonText = call.getString("negativeButtonText", "6자리 PIN 입력");
-        boolean allowDeviceCredential = Boolean.TRUE.equals(
-            call.getBoolean("allowDeviceCredential", prefs.getBoolean(PREF_BIO_ALLOW_DEVICE_CRED, false))
-        );
+        // Strictly bind allowDeviceCredential to the mode recorded at enrollment time
+        boolean allowDeviceCredential = prefs.getBoolean(PREF_BIO_ALLOW_DEVICE_CRED, false);
 
         if ("legacy_keyguard".equals(mode)) {
             KeyguardManager km = allowDeviceCredential
@@ -600,8 +669,10 @@ public class SecureAuthPlugin extends Plugin {
                     new GCMParameterSpec(GCM_TAG_BITS, Base64.decode(ivB64, Base64.NO_WRAP))
                 );
                 byte[] plain = cipher.doFinal(Base64.decode(ctB64, Base64.NO_WRAP));
+                String hexKey = new String(plain, StandardCharsets.UTF_8);
+                Arrays.fill(plain, (byte) 0);
                 JSObject ret = new JSObject();
-                ret.put("hexKey", new String(plain, StandardCharsets.UTF_8));
+                ret.put("hexKey", hexKey);
                 call.resolve(ret);
                 return;
             }
@@ -618,13 +689,21 @@ public class SecureAuthPlugin extends Plugin {
                 for (byte b : rawBytes) {
                     sb.append(String.format("%02x", b));
                 }
+                Arrays.fill(rawBytes, (byte) 0);
                 hexKey = sb.toString();
             }
 
-            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, wrapKey);
-            byte[] encrypted = cipher.doFinal(hexKey.getBytes(StandardCharsets.UTF_8));
-            byte[] iv = cipher.getIV();
+            byte[] hexBytes = hexKey.getBytes(StandardCharsets.UTF_8);
+            byte[] encrypted;
+            byte[] iv;
+            try {
+                Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+                cipher.init(Cipher.ENCRYPT_MODE, wrapKey);
+                encrypted = cipher.doFinal(hexBytes);
+                iv = cipher.getIV();
+            } finally {
+                Arrays.fill(hexBytes, (byte) 0);
+            }
 
             prefs.edit()
                 .putString(PREF_DEVICE_KEY_CT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
@@ -639,18 +718,221 @@ public class SecureAuthPlugin extends Plugin {
         }
     }
 
+    /**
+     * Hardware-bound 256-bit vault pepper sealed in StrongBox / TEE AndroidKeyStore.
+     * Mixing this pepper into PBKDF2 binds vault decryption to the physical device hardware
+     * so offline extraction of IndexedDB alone cannot brute-force a 6-digit PIN.
+     */
+    @PluginMethod
+    public void getOrCreateVaultPepperHex(PluginCall call) {
+        try {
+            SharedPreferences prefs = getPrefs();
+            boolean[] strongBoxOut = new boolean[] { prefs.getBoolean(PREF_VAULT_PEPPER_STRONGBOX, false) };
+            SecretKey wrapKey = getOrCreateVaultPepperWrapKey(strongBoxOut);
+            String ctB64 = prefs.getString(PREF_VAULT_PEPPER_CT, null);
+            String ivB64 = prefs.getString(PREF_VAULT_PEPPER_IV, null);
+
+            if (ctB64 != null && ivB64 != null) {
+                Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+                cipher.init(
+                    Cipher.DECRYPT_MODE,
+                    wrapKey,
+                    new GCMParameterSpec(GCM_TAG_BITS, Base64.decode(ivB64, Base64.NO_WRAP))
+                );
+                byte[] plain = cipher.doFinal(Base64.decode(ctB64, Base64.NO_WRAP));
+                String hexPepper = new String(plain, StandardCharsets.UTF_8);
+                Arrays.fill(plain, (byte) 0);
+                JSObject ret = new JSObject();
+                ret.put("hexPepper", hexPepper);
+                ret.put("hardwareBacked", true);
+                ret.put("strongBox", prefs.getBoolean(PREF_VAULT_PEPPER_STRONGBOX, false));
+                call.resolve(ret);
+                return;
+            }
+
+            byte[] rawBytes = new byte[32];
+            new SecureRandom().nextBytes(rawBytes);
+            StringBuilder sb = new StringBuilder(64);
+            for (byte b : rawBytes) {
+                sb.append(String.format("%02x", b));
+            }
+            Arrays.fill(rawBytes, (byte) 0);
+            String hexPepper = sb.toString();
+
+            byte[] pepperBytes = hexPepper.getBytes(StandardCharsets.UTF_8);
+            byte[] encrypted;
+            byte[] iv;
+            try {
+                Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+                cipher.init(Cipher.ENCRYPT_MODE, wrapKey);
+                encrypted = cipher.doFinal(pepperBytes);
+                iv = cipher.getIV();
+            } finally {
+                Arrays.fill(pepperBytes, (byte) 0);
+            }
+
+            prefs.edit()
+                .putString(PREF_VAULT_PEPPER_CT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString(PREF_VAULT_PEPPER_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .putBoolean(PREF_VAULT_PEPPER_STRONGBOX, strongBoxOut[0])
+                .apply();
+
+            JSObject ret = new JSObject();
+            ret.put("hexPepper", hexPepper);
+            ret.put("hardwareBacked", true);
+            ret.put("strongBox", strongBoxOut[0]);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("AndroidKeyStore vault pepper error", e);
+        }
+    }
+
+    private long computeRemainingLockoutMs(SharedPreferences prefs) {
+        long elapsedUntil = prefs.getLong(PREF_LOCK_ELAPSED_UNTIL, 0L);
+        long wallUntil = prefs.getLong(PREF_LOCK_WALL_UNTIL, 0L);
+        long nowElapsed = SystemClock.elapsedRealtime();
+        long nowWall = System.currentTimeMillis();
+
+        long remElapsed = (elapsedUntil > 0L && nowElapsed < elapsedUntil) ? (elapsedUntil - nowElapsed) : 0L;
+        long remWall = (wallUntil > 0L && nowWall < wallUntil) ? (wallUntil - nowWall) : 0L;
+        return Math.max(remElapsed, remWall);
+    }
+
+    @PluginMethod
+    public void checkPinLockout(PluginCall call) {
+        SharedPreferences prefs = getPrefs();
+        long remaining = computeRemainingLockoutMs(prefs);
+        JSObject ret = new JSObject();
+        ret.put("isLocked", remaining > 0L);
+        ret.put("remainingMs", remaining);
+        ret.put("failedAttempts", prefs.getInt(PREF_LOCK_FAILED, 0));
+        ret.put("consecutiveLockouts", prefs.getInt(PREF_LOCK_CONSECUTIVE, 0));
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void recordPinFailure(PluginCall call) {
+        SharedPreferences prefs = getPrefs();
+        long existing = computeRemainingLockoutMs(prefs);
+        if (existing > 0L) {
+            JSObject ret = new JSObject();
+            ret.put("isLocked", true);
+            ret.put("lockoutMs", existing);
+            ret.put("remainingAttempts", 0);
+            call.resolve(ret);
+            return;
+        }
+
+        int failed = prefs.getInt(PREF_LOCK_FAILED, 0) + 1;
+        if (failed >= PIN_MAX_ATTEMPTS) {
+            int consecutive = prefs.getInt(PREF_LOCK_CONSECUTIVE, 0) + 1;
+            long multiplier = 1L << Math.min(consecutive - 1, 6);
+            long durationMs = Math.min(PIN_BASE_LOCKOUT_MS * multiplier, PIN_MAX_LOCKOUT_MS);
+            prefs.edit()
+                .putInt(PREF_LOCK_FAILED, 0)
+                .putInt(PREF_LOCK_CONSECUTIVE, consecutive)
+                .putLong(PREF_LOCK_ELAPSED_UNTIL, SystemClock.elapsedRealtime() + durationMs)
+                .putLong(PREF_LOCK_WALL_UNTIL, System.currentTimeMillis() + durationMs)
+                .apply();
+            JSObject ret = new JSObject();
+            ret.put("isLocked", true);
+            ret.put("lockoutMs", durationMs);
+            ret.put("remainingAttempts", 0);
+            call.resolve(ret);
+            return;
+        }
+
+        prefs.edit().putInt(PREF_LOCK_FAILED, failed).apply();
+        JSObject ret = new JSObject();
+        ret.put("isLocked", false);
+        ret.put("lockoutMs", 0L);
+        ret.put("remainingAttempts", Math.max(0, PIN_MAX_ATTEMPTS - failed));
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void resetPinLockout(PluginCall call) {
+        getPrefs().edit()
+            .remove(PREF_LOCK_FAILED)
+            .remove(PREF_LOCK_CONSECUTIVE)
+            .remove(PREF_LOCK_ELAPSED_UNTIL)
+            .remove(PREF_LOCK_WALL_UNTIL)
+            .apply();
+        JSObject ret = new JSObject();
+        ret.put("success", true);
+        call.resolve(ret);
+    }
+
+    /**
+     * Copies sensitive clinical/2FA text with Android 13+ ClipDescription.EXTRA_IS_SENSITIVE = true
+     * so OS clipboard previews and keyboard histories hide the value, and schedules a native
+     * main-thread clear that executes reliably even after the app is backgrounded.
+     */
+    @PluginMethod
+    public void copySensitiveToClipboard(PluginCall call) {
+        String text = call.getString("text");
+        if (text == null) {
+            JSObject ret = new JSObject();
+            ret.put("success", false);
+            ret.put("sensitiveMarked", false);
+            call.resolve(ret);
+            return;
+        }
+        String label = call.getString("label", "Bignal Sensitive");
+        long ttlMs = Math.max(5_000L, Math.min(300_000L, call.getInt("ttlMs", 60_000).longValue()));
+
+        ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) {
+            JSObject ret = new JSObject();
+            ret.put("success", false);
+            ret.put("sensitiveMarked", false);
+            call.resolve(ret);
+            return;
+        }
+
+        ClipData clip = ClipData.newPlainText(label, text);
+        boolean markedSensitive = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            PersistableBundle extras = new PersistableBundle();
+            extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+            clip.getDescription().setExtras(extras);
+            markedSensitive = true;
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            PersistableBundle extras = new PersistableBundle();
+            extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+            clip.getDescription().setExtras(extras);
+            markedSensitive = true;
+        }
+
+        cm.setPrimaryClip(clip);
+
+        if (pendingClipboardClear != null) {
+            clipboardHandler.removeCallbacks(pendingClipboardClear);
+        }
+        pendingClipboardClear = () -> {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    cm.clearPrimaryClip();
+                } else {
+                    cm.setPrimaryClip(ClipData.newPlainText("", ""));
+                }
+            } catch (Exception ignored) {
+            }
+        };
+        clipboardHandler.postDelayed(pendingClipboardClear, ttlMs);
+
+        JSObject ret = new JSObject();
+        ret.put("success", true);
+        ret.put("sensitiveMarked", markedSensitive);
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void clearAllHardwareSecrets(PluginCall call) {
         clearBioState();
         getPrefs().edit().clear().apply();
-        try {
-            KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
-            keyStore.load(null);
-            if (keyStore.containsAlias(DEVICE_KEY_ALIAS)) {
-                keyStore.deleteEntry(DEVICE_KEY_ALIAS);
-            }
-        } catch (Exception ignored) {
-        }
+        deleteKeyAliasQuietly(DEVICE_KEY_ALIAS);
+        deleteKeyAliasQuietly(VAULT_PEPPER_KEY_ALIAS);
         JSObject ret = new JSObject();
         ret.put("success", true);
         call.resolve(ret);
@@ -676,9 +958,28 @@ public class SecureAuthPlugin extends Plugin {
                 try {
                     getBridge().getWebView().clearCache(true);
                     getBridge().getWebView().clearFormData();
+                    getBridge().getWebView().clearHistory();
                 } catch (Exception ignored) {
                 }
             });
+        }
+        try {
+            File cacheDir = getContext().getCacheDir();
+            if (cacheDir != null && cacheDir.isDirectory()) {
+                File[] files = cacheDir.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        if (f.isFile()) {
+                            String lower = f.getName().toLowerCase(Locale.US);
+                            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp")) {
+                                //noinspection ResultOfMethodCallIgnored
+                                f.delete();
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
         }
         JSObject ret = new JSObject();
         ret.put("success", true);

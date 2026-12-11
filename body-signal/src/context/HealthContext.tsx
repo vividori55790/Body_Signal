@@ -856,7 +856,13 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (raw.settings && typeof raw.settings === 'object') {
           const parsedSettings = UserSettingsSchema.safeParse(raw.settings);
           if (parsedSettings.success) {
-            await saveUserSettings(parsedSettings.data);
+            await saveUserSettings({
+              ...parsedSettings.data,
+              // Keep experimental LLM disabled on v3 restore and preserve local disclaimer consent
+              localLlm: { ...parsedSettings.data.localLlm, enabled: false },
+              disclaimerAcceptedAt:
+                rollbackSettings?.disclaimerAcceptedAt || parsedSettings.data.disclaimerAcceptedAt,
+            });
           }
         }
         await persist(

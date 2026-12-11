@@ -16,8 +16,14 @@
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
 
-# Preserve Capacitor plugins, @PluginMethod, and @ActivityCallback entry points under R8 minification
--keep class com.bodysignal.app.** { *; }
+# Preserve only Activity and Capacitor plugin entry points under R8 minification
+# (SecurityCheck stays eligible for R8 obfuscation to raise reverse-engineering cost)
+-keep public class com.bodysignal.app.MainActivity { *; }
+-keep public class com.bodysignal.app.SecureAuthPlugin {
+    public <init>();
+    @com.getcapacitor.PluginMethod <methods>;
+    @com.getcapacitor.annotation.ActivityCallback <methods>;
+}
 -keepclassmembers class * extends com.getcapacitor.Plugin {
     @com.getcapacitor.PluginMethod <methods>;
     @com.getcapacitor.annotation.ActivityCallback <methods>;

@@ -1,7 +1,7 @@
 /**
  * Encrypted Media Storage Engine
  * Strips EXIF metadata via canvas re-encoding and encrypts medical photos
- * individually with AES-GCM 256 (PIN key or AndroidKeyStore-sealed device key).
+ * individually with AES-GCM 256 + per-photo AAD binding (PIN key or hardware device key).
  */
 import {
   EncryptedPackage,
@@ -13,6 +13,8 @@ import {
   hasActiveSessionCryptoKey,
   encryptWithDeviceKey,
   decryptWithDeviceKey,
+  isSafeImageDataUrl,
+  isSafeMediaPhotoId,
 } from './crypto';
 import { getDB, getOrCreateDeviceMasterKey } from './storage';
 import { DiagnosticRecord } from '../types/health';
@@ -21,6 +23,10 @@ export interface OrphanMediaCleanupResult {
   scannedCount: number;
   deletedIds: string[];
   retainedCount: number;
+}
+
+function buildPhotoAad(photoId: string): string {
+  return `bignal:v2|encrypted_media|${photoId}`;
 }
 
 export function findOrphanMediaIds(
@@ -104,7 +110,7 @@ export async function importDecryptedMediaMap(
   if (typeof indexedDB === 'undefined') return [];
   const restoredIds: string[] = [];
   for (const [pid, dataUrl] of Object.entries(mediaMap)) {
-    if (typeof pid === 'string' && pid.trim() && typeof dataUrl === 'string' && dataUrl.startsWith('data:')) {
+    if (isSafeMediaPhotoId(pid) && isSafeImageDataUrl(dataUrl)) {
       await saveEncryptedPhoto(pid, dataUrl, pin);
       restoredIds.push(pid);
     }
@@ -156,16 +162,23 @@ export async function saveEncryptedPhoto(
   dataUrl: string,
   pin?: string
 ): Promise<void> {
+  if (!isSafeMediaPhotoId(photoId)) {
+    throw new Error('유효하지 않은 사진 식별자입니다.');
+  }
+  if (!isSafeImageDataUrl(dataUrl)) {
+    throw new Error('허용되지 않은 이미지 형식입니다. JPEG/PNG/WebP만 저장할 수 있습니다.');
+  }
   const db = await getDB();
+  const aad = buildPhotoAad(photoId);
   if (pin === SESSION_KEY_TOKEN) {
-    const pkg = await encryptWithActiveSessionKey(dataUrl);
+    const pkg = await encryptWithActiveSessionKey(dataUrl, aad);
     await db.put('encrypted_media', { ...pkg, mode: 'pin' }, photoId);
   } else if (pin) {
-    const pkg = await encryptWithPin(dataUrl, pin);
+    const pkg = await encryptWithPin(dataUrl, pin, undefined, aad);
     await db.put('encrypted_media', { ...pkg, mode: 'pin' }, photoId);
   } else {
     const deviceKey = await getOrCreateDeviceMasterKey();
-    const pkg = await encryptWithDeviceKey(dataUrl, deviceKey);
+    const pkg = await encryptWithDeviceKey(dataUrl, deviceKey, aad);
     await db.put('encrypted_media', { ...pkg, mode: 'device' }, photoId);
   }
 }
@@ -194,13 +207,15 @@ export async function loadEncryptedPhoto(
   const pkg = (await db.get('encrypted_media', photoId)) as EncryptedPackage | undefined;
   if (!pkg || pkg.v !== 1 || !pkg.ct) return null;
 
+  const aad = buildPhotoAad(photoId);
+
   if (pin === SESSION_KEY_TOKEN) {
     try {
-      return await decryptWithActiveSessionKey(pkg);
+      return await decryptWithActiveSessionKey(pkg, aad);
     } catch {
       if (pkg.mode === 'device') {
         const deviceKey = await getOrCreateDeviceMasterKey();
-        return await decryptWithDeviceKey(pkg, deviceKey);
+        return await decryptWithDeviceKey(pkg, deviceKey, aad);
       }
       throw new Error('사진 복호화에 실패했습니다.');
     }
@@ -208,18 +223,18 @@ export async function loadEncryptedPhoto(
 
   if (pin) {
     try {
-      return await decryptWithPin(pkg, pin);
+      return await decryptWithPin(pkg, pin, aad);
     } catch {
       if (pkg.mode === 'device') {
         const deviceKey = await getOrCreateDeviceMasterKey();
-        return await decryptWithDeviceKey(pkg, deviceKey);
+        return await decryptWithDeviceKey(pkg, deviceKey, aad);
       }
       throw new Error('사진 복호화에 실패했습니다.');
     }
   }
 
   const deviceKey = await getOrCreateDeviceMasterKey();
-  return await decryptWithDeviceKey(pkg, deviceKey);
+  return await decryptWithDeviceKey(pkg, deviceKey, aad);
 }
 
 export async function deleteEncryptedPhoto(photoId: string): Promise<void> {
@@ -238,15 +253,20 @@ export async function migrateMediaToSessionKey(rawPin: string): Promise<void> {
     const photoId = String(key);
     const pkg = (await db.get('encrypted_media', photoId)) as EncryptedPackage | undefined;
     if (!pkg || pkg.v !== 1 || !pkg.ct) continue;
+    const aad = buildPhotoAad(photoId);
     try {
-      await decryptWithActiveSessionKey(pkg);
+      if (pkg.aad?.startsWith(aad)) {
+        await decryptWithActiveSessionKey(pkg, aad);
+        continue;
+      }
+      throw new Error('Upgrade photo package to AAD + active session KDF');
     } catch {
       try {
         const plain =
           pkg.mode === 'device'
-            ? await decryptWithDeviceKey(pkg, await getOrCreateDeviceMasterKey())
-            : await decryptWithPin(pkg, rawPin);
-        const reWrapped = await encryptWithActiveSessionKey(plain);
+            ? await decryptWithDeviceKey(pkg, await getOrCreateDeviceMasterKey(), aad)
+            : await decryptWithPin(pkg, rawPin, aad);
+        const reWrapped = await encryptWithActiveSessionKey(plain, aad);
         await db.put('encrypted_media', { ...reWrapped, mode: 'pin' }, photoId);
       } catch {}
     }
@@ -262,31 +282,33 @@ export async function reEncryptAllMedia(newPin?: string, oldPin?: string): Promi
     const photoId = String(key);
     const pkg = (await db.get('encrypted_media', photoId)) as EncryptedPackage | undefined;
     if (!pkg || pkg.v !== 1 || !pkg.ct) continue;
+    const aad = buildPhotoAad(photoId);
 
     let plain: string | null = null;
     if (oldPin === SESSION_KEY_TOKEN) {
       try {
-        plain = await decryptWithActiveSessionKey(pkg);
+        plain = await decryptWithActiveSessionKey(pkg, aad);
       } catch {}
     } else if (oldPin) {
       try {
-        plain = await decryptWithPin(pkg, oldPin);
+        plain = await decryptWithPin(pkg, oldPin, aad);
       } catch {}
     }
     if (!plain && hasActiveSessionCryptoKey()) {
       try {
-        plain = await decryptWithActiveSessionKey(pkg);
+        plain = await decryptWithActiveSessionKey(pkg, aad);
       } catch {}
     }
-    if (!plain) {
+    if (!plain && pkg.mode === 'device') {
       try {
         const deviceKey = await getOrCreateDeviceMasterKey();
-        plain = await decryptWithDeviceKey(pkg, deviceKey);
+        plain = await decryptWithDeviceKey(pkg, deviceKey, aad);
       } catch {}
     }
 
-    if (plain) {
-      await saveEncryptedPhoto(photoId, plain, newPin);
+    if (!plain) {
+      throw new Error(`진단서 사진(${photoId}) 재암호화에 실패하여 키 변경을 중단했습니다.`);
     }
+    await saveEncryptedPhoto(photoId, plain, newPin);
   }
 }

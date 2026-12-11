@@ -41,7 +41,7 @@ limitations under the License.
 PART 2. WEB / JAVASCRIPT RUNTIME DEPENDENCIES (46 packages)
 ================================================================================
 
-Package: @capacitor/android@8.0.0
+Package: @capacitor/android@8.6.3
 License: MIT
 Author: Ionic Team <hi@ionic.io> (https://ionic.io)
 Repository: git+https://github.com/ionic-team/capacitor.git
@@ -99,7 +99,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-Package: @capacitor/core@8.0.0
+Package: @capacitor/core@8.6.3
 License: MIT
 Author: Ionic Team <hi@ionic.io> (https://ionic.io)
 Repository: git+https://github.com/ionic-team/capacitor.git
@@ -856,7 +856,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-Package: react-router@7.12.0
+Package: react-router@7.18.7
 License: MIT
 Author: Remix Software <hello@remix.run>
 Repository: https://github.com/remix-run/react-router
@@ -886,7 +886,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-Package: react-router-dom@7.12.0
+Package: react-router-dom@7.18.7
 License: MIT
 Author: Remix Software <hello@remix.run>
 Repository: https://github.com/remix-run/react-router
@@ -1053,7 +1053,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-Package: set-cookie-parser@2.7.2
+Package: set-cookie-parser@2.7.3
 License: MIT
 Author: Nathan Friedly
 Repository: nfriedly/set-cookie-parser

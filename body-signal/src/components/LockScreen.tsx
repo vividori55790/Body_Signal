@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useContext, useRef } from 'react';
-import { Lock, Delete, AlertCircle, Fingerprint, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { Lock, Delete, AlertCircle, Fingerprint, ShieldCheck, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { SettingsContext } from '../context/SettingsContext';
 import { triggerHaptic } from '../utils/native';
@@ -20,6 +20,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ introSplash = false }) =
     isBiometricEnabled,
     isBiometricAvailable,
     pinLengthHint,
+    secretMode,
     isOsCredentialOnly,
     lockoutRemainingMs,
     pendingTwoFactor,
@@ -28,8 +29,11 @@ export const LockScreen: React.FC<LockScreenProps> = ({ introSplash = false }) =
   } = useAuth();
   const settingsCtx = useContext(SettingsContext);
   const isEn = settingsCtx?.resolvedLanguage === 'en';
+  const isPassphraseMode = secretMode === 'passphrase';
   const targetLength = Math.max(4, Math.min(16, pinLengthHint || 6));
   const [pin, setPin] = useState('');
+  const [showPassphrase, setShowPassphrase] = useState(false);
+  const [isUnlocking, setIsUnlocking] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [totpInput, setTotpInput] = useState('');
   const [totpError, setTotpError] = useState('');
@@ -173,8 +177,25 @@ export const LockScreen: React.FC<LockScreenProps> = ({ introSplash = false }) =
     );
   }
 
+  const handlePassphraseUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (lockoutRemainingMs > 0 || isUnlocking || !pin) return;
+    triggerHaptic();
+    setIsUnlocking(true);
+    setErrorMsg('');
+    try {
+      const result = await unlockApp(pin);
+      if (!result.success) {
+        setErrorMsg(result.message || (isEn ? 'Incorrect passphrase.' : '암호문이 일치하지 않습니다.'));
+        setPin('');
+      }
+    } finally {
+      setIsUnlocking(false);
+    }
+  };
+
   const handleDigit = async (digit: string) => {
-    if (lockoutRemainingMs > 0) return;
+    if (lockoutRemainingMs > 0 || isUnlocking) return;
     if (pin.length >= targetLength) return;
 
     triggerHaptic();
@@ -183,10 +204,15 @@ export const LockScreen: React.FC<LockScreenProps> = ({ introSplash = false }) =
     setErrorMsg('');
 
     if (nextPin.length === targetLength) {
-      const result = await unlockApp(nextPin);
-      if (!result.success) {
-        setErrorMsg(result.message || (isEn ? 'Incorrect PIN.' : 'PIN이 일치하지 않습니다.'));
-        setTimeout(() => setPin(''), 300);
+      setIsUnlocking(true);
+      try {
+        const result = await unlockApp(nextPin);
+        if (!result.success) {
+          setErrorMsg(result.message || (isEn ? 'Incorrect PIN.' : 'PIN이 일치하지 않습니다.'));
+          setTimeout(() => setPin(''), 300);
+        }
+      } finally {
+        setIsUnlocking(false);
       }
     }
   };
@@ -300,7 +326,11 @@ export const LockScreen: React.FC<LockScreenProps> = ({ introSplash = false }) =
         >
           <h1 className="text-fluid-title font-extrabold tracking-[0.16em]">BODY SIGNAL</h1>
           <p className="mt-1.5 text-fluid-meta text-slate-300/90">
-            {isOsCredentialOnly
+            {isPassphraseMode
+              ? isEn
+                ? 'Enter your vault passphrase to decrypt your records'
+                : '암호화된 건강 금고를 열기 위해 장문 암호문을 입력하세요'
+              : isOsCredentialOnly
               ? isEn
                 ? 'Use Biometrics / Device Lock or enter your 16-digit recovery PIN'
                 : '생체인증·기기 잠금 또는 16자리 비상 복구 PIN을 입력하세요'
@@ -315,128 +345,214 @@ export const LockScreen: React.FC<LockScreenProps> = ({ introSplash = false }) =
         </div>
       </div>
 
-      {/* PIN dots */}
-      <div
-        style={{
-          transition: morphTransitionActive
-            ? 'opacity 500ms cubic-bezier(0.22, 1, 0.36, 1) 180ms, transform 580ms cubic-bezier(0.22, 1, 0.36, 1) 180ms'
-            : 'none',
-        }}
-        className={`relative z-10 ${
-          isSplashStage
-            ? 'opacity-0 translate-y-6 pointer-events-none'
-            : 'opacity-100 translate-y-0'
-        }`}
-      >
-        {targetLength <= 8 ? (
-          <div className="mb-5 flex gap-3.5 sm:gap-4 justify-center">
-            {Array.from({ length: targetLength }, (_, i) => (
-              <div
-                key={i}
-                className={`h-4 w-4 sm:h-5 sm:w-5 rounded-full transition-all duration-200 ${
-                  errorMsg || lockoutRemainingMs > 0
-                    ? 'scale-110 bg-rose-500 border-2 border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.9)]'
-                    : pin.length > i
-                    ? 'scale-110 bg-[var(--accent)] border-2 border-white/70 shadow-[0_0_14px_var(--accent-ring)]'
-                    : 'border-2 border-white/20 bg-white/5'
-                }`}
-              />
-            ))}
+      {/* Passphrase Form OR Mobile Glassmorphism Keypad */}
+      {isPassphraseMode ? (
+        <form
+          onSubmit={handlePassphraseUnlock}
+          style={{
+            transition: morphTransitionActive
+              ? 'opacity 520ms cubic-bezier(0.22, 1, 0.36, 1) 190ms, transform 600ms cubic-bezier(0.22, 1, 0.36, 1) 190ms'
+              : 'none',
+          }}
+          className={`relative z-10 w-full max-w-xs space-y-4 ${
+            isSplashStage
+              ? 'opacity-0 translate-y-6 pointer-events-none'
+              : 'opacity-100 translate-y-0'
+          }`}
+        >
+          <div className="relative">
+            <input
+              type={showPassphrase ? 'text' : 'password'}
+              autoComplete="current-password"
+              value={pin}
+              disabled={lockoutRemainingMs > 0 || isUnlocking}
+              onChange={(e) => {
+                setPin(e.target.value);
+                setErrorMsg('');
+              }}
+              placeholder={isEn ? 'Enter vault passphrase' : '금고 암호문 입력'}
+              className="w-full rounded-2xl lock-key-glass px-4 py-3.5 pr-11 text-sm font-semibold text-white placeholder:text-slate-400 focus:border-[var(--accent)] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassphrase((v) => !v)}
+              aria-label={showPassphrase ? (isEn ? 'Hide passphrase' : '암호 숨기기') : isEn ? 'Show passphrase' : '암호 보기'}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+            >
+              {showPassphrase ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
           </div>
-        ) : (
-          <div className="mb-5 flex flex-col items-center gap-2">
-            <div className="rounded-2xl lock-key-glass px-4 py-2.5 font-mono text-lg tracking-widest text-semantic-accent min-w-[220px] text-center">
-              {pin.length > 0 ? '•'.repeat(pin.length) : isEn ? 'Enter recovery PIN' : '비상 복구 PIN 입력'}
-            </div>
-            <span className="text-fluid-meta font-mono text-slate-400">
-              {isEn ? `${pin.length} / ${targetLength} digits` : `${pin.length} / ${targetLength}자리`}
-            </span>
-          </div>
-        )}
 
-        {/* Error or Lockout notification */}
-        <div className="mb-6 flex min-h-[1.5rem] items-center justify-center text-fluid-meta font-bold text-rose-400 px-2 text-center">
-          {lockoutRemainingMs > 0 ? (
-            <span className="flex items-center gap-1.5">
-              <AlertCircle size={14} className="shrink-0" />{' '}
-              {isEn
-                ? `Too many attempts. Try again in ${remainingSeconds}s.`
-                : `너무 많은 시도. ${remainingSeconds}초 후 다시 시도해 주세요.`}
-            </span>
-          ) : (
-            errorMsg && (
-              <span className="flex items-center gap-1.5 animate-in fade-in">
-                <AlertCircle size={14} className="shrink-0" /> {errorMsg}
+          <div className="flex min-h-[1.5rem] items-center justify-center text-fluid-meta font-bold text-rose-400 px-2 text-center">
+            {lockoutRemainingMs > 0 ? (
+              <span className="flex items-center gap-1.5">
+                <AlertCircle size={14} className="shrink-0" />{' '}
+                {isEn
+                  ? `Too many attempts. Try again in ${remainingSeconds}s.`
+                  : `너무 많은 시도. ${remainingSeconds}초 후 다시 시도해 주세요.`}
               </span>
-            )
+            ) : (
+              errorMsg && (
+                <span className="flex items-center gap-1.5 animate-in fade-in">
+                  <AlertCircle size={14} className="shrink-0" /> {errorMsg}
+                </span>
+              )
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={lockoutRemainingMs > 0 || isUnlocking || !pin}
+            className="ui-btn-primary w-full min-h-[3rem] rounded-2xl text-sm disabled:opacity-40"
+          >
+            {isUnlocking
+              ? isEn
+                ? 'Unlocking...'
+                : '복호화 중...'
+              : isEn
+              ? 'Unlock Vault'
+              : '금고 잠금 해제'}
+          </button>
+
+          {isBiometricEnabled && isBiometricAvailable && (
+            <button
+              type="button"
+              disabled={lockoutRemainingMs > 0 || isUnlocking}
+              onClick={handleBiometricUnlock}
+              className="w-full min-h-[2.75rem] rounded-2xl lock-key-glass text-fluid-meta font-bold text-semantic-accent flex items-center justify-center gap-2"
+            >
+              <Fingerprint size={18} />
+              {isEn ? 'Unlock with Biometrics' : '생체인증으로 잠금 해제'}
+            </button>
           )}
-        </div>
-      </div>
-
-      {/* Mobile Glassmorphism Keypad */}
-      <div
-        role="group"
-        aria-label={isEn ? 'PIN Keypad' : 'PIN 입력 키패드'}
-        style={{
-          transition: morphTransitionActive
-            ? 'opacity 540ms cubic-bezier(0.22, 1, 0.36, 1) 210ms, transform 620ms cubic-bezier(0.22, 1, 0.36, 1) 210ms'
-            : 'none',
-        }}
-        className={`relative z-10 grid grid-cols-3 gap-y-3.5 gap-x-5 w-full max-w-[310px] sm:max-w-[330px] place-items-center mb-4 ${
-          isSplashStage
-            ? 'opacity-0 translate-y-8 scale-[0.96] pointer-events-none'
-            : 'opacity-100 translate-y-0 scale-100'
-        }`}
-      >
-        {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
-          <button
-            key={num}
-            type="button"
-            aria-label={isEn ? `Digit ${num}` : `숫자 ${num}`}
-            disabled={lockoutRemainingMs > 0}
-            onClick={() => handleDigit(num)}
-            className={keyClass}
+        </form>
+      ) : (
+        <>
+          {/* PIN dots */}
+          <div
+            style={{
+              transition: morphTransitionActive
+                ? 'opacity 500ms cubic-bezier(0.22, 1, 0.36, 1) 180ms, transform 580ms cubic-bezier(0.22, 1, 0.36, 1) 180ms'
+                : 'none',
+            }}
+            className={`relative z-10 ${
+              isSplashStage
+                ? 'opacity-0 translate-y-6 pointer-events-none'
+                : 'opacity-100 translate-y-0'
+            }`}
           >
-            {num}
-          </button>
-        ))}
+            {targetLength <= 8 ? (
+              <div className="mb-5 flex gap-3.5 sm:gap-4 justify-center">
+                {Array.from({ length: targetLength }, (_, i) => (
+                  <div
+                    key={i}
+                    className={`h-4 w-4 sm:h-5 sm:w-5 rounded-full transition-all duration-200 ${
+                      errorMsg || lockoutRemainingMs > 0
+                        ? 'scale-110 bg-rose-500 border-2 border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.9)]'
+                        : pin.length > i
+                        ? 'scale-110 bg-[var(--accent)] border-2 border-white/70 shadow-[0_0_14px_var(--accent-ring)]'
+                        : 'border-2 border-white/20 bg-white/5'
+                    }`}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="mb-5 flex flex-col items-center gap-2">
+                <div className="rounded-2xl lock-key-glass px-4 py-2.5 font-mono text-lg tracking-widest text-semantic-accent min-w-[220px] text-center">
+                  {pin.length > 0 ? '•'.repeat(pin.length) : isEn ? 'Enter recovery PIN' : '비상 복구 PIN 입력'}
+                </div>
+                <span className="text-fluid-meta font-mono text-slate-400">
+                  {isEn ? `${pin.length} / ${targetLength} digits` : `${pin.length} / ${targetLength}자리`}
+                </span>
+              </div>
+            )}
 
-        {/* Row 4 Column 1: Biometric button slot (F2 hook) or spacer */}
-        {isBiometricEnabled && isBiometricAvailable ? (
-          <button
-            type="button"
-            aria-label={isEn ? 'Unlock with Biometrics' : '생체인식 잠금 해제'}
-            disabled={lockoutRemainingMs > 0}
-            onClick={handleBiometricUnlock}
-            className={`${keyClass} text-semantic-accent`}
+            {/* Error or Lockout notification */}
+            <div className="mb-6 flex min-h-[1.5rem] items-center justify-center text-fluid-meta font-bold text-rose-400 px-2 text-center">
+              {lockoutRemainingMs > 0 ? (
+                <span className="flex items-center gap-1.5">
+                  <AlertCircle size={14} className="shrink-0" />{' '}
+                  {isEn
+                    ? `Too many attempts. Try again in ${remainingSeconds}s.`
+                    : `너무 많은 시도. ${remainingSeconds}초 후 다시 시도해 주세요.`}
+                </span>
+              ) : (
+                errorMsg && (
+                  <span className="flex items-center gap-1.5 animate-in fade-in">
+                    <AlertCircle size={14} className="shrink-0" /> {errorMsg}
+                  </span>
+                )
+              )}
+            </div>
+          </div>
+
+          {/* Mobile Glassmorphism Keypad */}
+          <div
+            role="group"
+            aria-label={isEn ? 'PIN Keypad' : 'PIN 입력 키패드'}
+            style={{
+              transition: morphTransitionActive
+                ? 'opacity 540ms cubic-bezier(0.22, 1, 0.36, 1) 210ms, transform 620ms cubic-bezier(0.22, 1, 0.36, 1) 210ms'
+                : 'none',
+            }}
+            className={`relative z-10 grid grid-cols-3 gap-y-3.5 gap-x-5 w-full max-w-[310px] sm:max-w-[330px] place-items-center mb-4 ${
+              isSplashStage
+                ? 'opacity-0 translate-y-8 scale-[0.96] pointer-events-none'
+                : 'opacity-100 translate-y-0 scale-100'
+            }`}
           >
-            <Fingerprint size={28} />
-          </button>
-        ) : (
-          <div className="h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)]" />
-        )}
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
+              <button
+                key={num}
+                type="button"
+                aria-label={isEn ? `Digit ${num}` : `숫자 ${num}`}
+                disabled={lockoutRemainingMs > 0 || isUnlocking}
+                onClick={() => handleDigit(num)}
+                className={keyClass}
+              >
+                {num}
+              </button>
+            ))}
 
-        {/* Row 4 Column 2: Digit 0 */}
-        <button
-          type="button"
-          aria-label={isEn ? 'Digit 0' : '숫자 0'}
-          disabled={lockoutRemainingMs > 0}
-          onClick={() => handleDigit('0')}
-          className={keyClass}
-        >
-          0
-        </button>
+            {/* Row 4 Column 1: Biometric button slot (F2 hook) or spacer */}
+            {isBiometricEnabled && isBiometricAvailable ? (
+              <button
+                type="button"
+                aria-label={isEn ? 'Unlock with Biometrics' : '생체인식 잠금 해제'}
+                disabled={lockoutRemainingMs > 0 || isUnlocking}
+                onClick={handleBiometricUnlock}
+                className={`${keyClass} text-semantic-accent`}
+              >
+                <Fingerprint size={28} />
+              </button>
+            ) : (
+              <div className="h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)]" />
+            )}
 
-        {/* Row 4 Column 3: Delete / Backspace */}
-        <button
-          type="button"
-          aria-label={isEn ? 'Backspace' : '한 글자 지우기'}
-          onClick={handleDelete}
-          className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-slate-300 transition-all duration-150 hover:text-white active:scale-90 active:text-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-        >
-          <Delete size={26} />
-        </button>
-      </div>
+            {/* Row 4 Column 2: Digit 0 */}
+            <button
+              type="button"
+              aria-label={isEn ? 'Digit 0' : '숫자 0'}
+              disabled={lockoutRemainingMs > 0 || isUnlocking}
+              onClick={() => handleDigit('0')}
+              className={keyClass}
+            >
+              0
+            </button>
+
+            {/* Row 4 Column 3: Delete / Backspace */}
+            <button
+              type="button"
+              aria-label={isEn ? 'Backspace' : '한 글자 지우기'}
+              disabled={isUnlocking}
+              onClick={handleDelete}
+              className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-slate-300 transition-all duration-150 hover:text-white active:scale-90 active:text-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            >
+              <Delete size={26} />
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 };

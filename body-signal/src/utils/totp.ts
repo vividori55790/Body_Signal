@@ -1,8 +1,11 @@
 /**
  * RFC 6238 Offline TOTP (2FA) Engine using Web Crypto API (HMAC-SHA1).
  * 100% on-device, compatible with FOSS authenticator apps (e.g. Aegis, FreeOTP).
+ * Recovery codes are protected with salted PBKDF2-SHA256 (100,000 iterations)
+ * and TOTP secrets are bound with AES-GCM AAD.
  */
 import {
+  computeSaltedPinHash,
   computeSha256Checksum,
   constantTimeEqual,
   SESSION_KEY_TOKEN,
@@ -13,6 +16,7 @@ import {
   hasActiveSessionCryptoKey,
   encryptWithDeviceKey,
   decryptWithDeviceKey,
+  generateSaltHex,
   EncryptedPackage,
 } from './crypto';
 import { getDB, getOrCreateDeviceMasterKey } from './storage';
@@ -21,12 +25,24 @@ import { isRecord } from './errors';
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const TOTP_MAX_ATTEMPTS = 5;
 const TOTP_BASE_LOCKOUT_MS = 30 * 1000;
-const TOTP_MAX_LOCKOUT_MS = 5 * 60 * 1000;
+const TOTP_MAX_LOCKOUT_MS = 15 * 60 * 1000;
+const RECOVERY_KDF_ITERATIONS = 100_000;
+const TOTP_SECRET_AAD = 'bignal:v2|app_state|totp_meta';
+
+let totpVerifyQueue: Promise<unknown> = Promise.resolve();
+
+function serializeTotpOp<T>(fn: () => Promise<T>): Promise<T> {
+  const next = totpVerifyQueue.then(fn, fn);
+  totpVerifyQueue = next.catch(() => {});
+  return next;
+}
 
 export interface TotpMeta {
   enabled: boolean;
   encryptedSecret: EncryptedPackage;
   recoveryHashes: string[];
+  recoverySalt?: string;
+  recoveryIterations?: number;
   enrolledAt: string;
   failedAttempts?: number;
   lockoutUntil?: number;
@@ -72,7 +88,9 @@ export function decodeBase32(base32: string): Uint8Array {
 
 export function generateTotpSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(20));
-  return encodeBase32(bytes);
+  const encoded = encodeBase32(bytes);
+  bytes.fill(0);
+  return encoded;
 }
 
 export function buildOtpAuthUri(secret: string, accountLabel = 'LocalUser'): string {
@@ -91,23 +109,27 @@ export async function generateTotpCode(secret: string, timeMs: number = Date.now
   view.setUint32(0, high, false);
   view.setUint32(4, low, false);
 
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    keyBytes as BufferSource,
-    { name: 'HMAC', hash: 'SHA-1' },
-    false,
-    ['sign']
-  );
+  try {
+    const cryptoKey = await crypto.subtle.importKey(
+      'raw',
+      keyBytes as BufferSource,
+      { name: 'HMAC', hash: 'SHA-1' },
+      false,
+      ['sign']
+    );
 
-  const hmac = new Uint8Array(await crypto.subtle.sign('HMAC', cryptoKey, counterBuf));
-  const offset = hmac[hmac.length - 1] & 0x0f;
-  const binary =
-    ((hmac[offset] & 0x7f) << 24) |
-    ((hmac[offset + 1] & 0xff) << 16) |
-    ((hmac[offset + 2] & 0xff) << 8) |
-    (hmac[offset + 3] & 0xff);
+    const hmac = new Uint8Array(await crypto.subtle.sign('HMAC', cryptoKey, counterBuf));
+    const offset = hmac[hmac.length - 1] & 0x0f;
+    const binary =
+      ((hmac[offset] & 0x7f) << 24) |
+      ((hmac[offset + 1] & 0xff) << 16) |
+      ((hmac[offset + 2] & 0xff) << 8) |
+      (hmac[offset + 3] & 0xff);
 
-  return String(binary % 1_000_000).padStart(6, '0');
+    return String(binary % 1_000_000).padStart(6, '0');
+  } finally {
+    keyBytes.fill(0);
+  }
 }
 
 export async function verifyTotpCode(secret: string, code: string, timeMs: number = Date.now()): Promise<boolean> {
@@ -146,12 +168,13 @@ export function generateRecoveryCodes(count = 8): string[] {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const codes: string[] = [];
   for (let i = 0; i < count; i++) {
-    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    const bytes = crypto.getRandomValues(new Uint8Array(10));
     let raw = '';
-    for (let j = 0; j < 8; j++) {
+    for (let j = 0; j < 10; j++) {
       raw += chars[bytes[j] % chars.length];
     }
-    codes.push(`${raw.slice(0, 4)}-${raw.slice(4)}`);
+    bytes.fill(0);
+    codes.push(`${raw.slice(0, 5)}-${raw.slice(5)}`);
   }
   return codes;
 }
@@ -173,19 +196,19 @@ async function decryptTotpSecret(pkg: EncryptedPackage, pin?: string): Promise<s
   if (pkg.mode === 'pin') {
     if (pin === SESSION_KEY_TOKEN || hasActiveSessionCryptoKey()) {
       try {
-        return await decryptWithActiveSessionKey(pkg);
+        return await decryptWithActiveSessionKey(pkg, TOTP_SECRET_AAD);
       } catch {}
     }
     if (pin && pin !== SESSION_KEY_TOKEN) {
-      return decryptWithPin(pkg, pin);
+      return decryptWithPin(pkg, pin, TOTP_SECRET_AAD);
     }
   }
   try {
     const deviceKey = await getOrCreateDeviceMasterKey();
-    return await decryptWithDeviceKey(pkg, deviceKey);
+    return await decryptWithDeviceKey(pkg, deviceKey, TOTP_SECRET_AAD);
   } catch (err) {
     if (pin && pin !== SESSION_KEY_TOKEN) {
-      return decryptWithPin(pkg, pin);
+      return decryptWithPin(pkg, pin, TOTP_SECRET_AAD);
     }
     throw err;
   }
@@ -198,21 +221,34 @@ export async function enableTotp2FA(
 ): Promise<void> {
   let encryptedSecret: EncryptedPackage;
   if (pin === SESSION_KEY_TOKEN || (!pin && hasActiveSessionCryptoKey())) {
-    encryptedSecret = await encryptWithActiveSessionKey(secret);
+    encryptedSecret = await encryptWithActiveSessionKey(secret, TOTP_SECRET_AAD);
   } else if (pin) {
-    encryptedSecret = await encryptWithPin(secret, pin);
+    encryptedSecret = await encryptWithPin(secret, pin, undefined, TOTP_SECRET_AAD);
   } else {
     const deviceKey = await getOrCreateDeviceMasterKey();
-    encryptedSecret = await encryptWithDeviceKey(secret, deviceKey);
+    encryptedSecret = await encryptWithDeviceKey(secret, deviceKey, TOTP_SECRET_AAD);
   }
+
+  // Salted PBKDF2-SHA256 hashing prevents rapid offline GPU brute-force of recovery codes
+  const recoverySalt = generateSaltHex();
   const recoveryHashes = await Promise.all(
-    recoveryCodes.map((c) => computeSha256Checksum(c.trim().toUpperCase()))
+    recoveryCodes.map(async (c) => {
+      const res = await computeSaltedPinHash(
+        c.trim().toUpperCase(),
+        recoverySalt,
+        RECOVERY_KDF_ITERATIONS,
+        null
+      );
+      return res.hash;
+    })
   );
 
   const meta: TotpMeta = {
     enabled: true,
     encryptedSecret,
     recoveryHashes,
+    recoverySalt,
+    recoveryIterations: RECOVERY_KDF_ITERATIONS,
     enrolledAt: new Date().toISOString(),
     failedAttempts: 0,
     lockoutUntil: 0,
@@ -228,11 +264,16 @@ export async function migrateTotpToSessionKey(rawPin: string): Promise<void> {
   const meta = await getTotpMeta();
   if (!meta || !meta.enabled || !meta.encryptedSecret) return;
   try {
-    await decryptWithActiveSessionKey(meta.encryptedSecret);
+    const pkg = meta.encryptedSecret;
+    if (pkg.aad?.startsWith(TOTP_SECRET_AAD)) {
+      await decryptWithActiveSessionKey(pkg, TOTP_SECRET_AAD);
+      return;
+    }
+    throw new Error('Upgrade TOTP secret package to AAD + active session KDF');
   } catch {
     try {
       const secret = await decryptTotpSecret(meta.encryptedSecret, rawPin);
-      const nextEncrypted = await encryptWithActiveSessionKey(secret);
+      const nextEncrypted = await encryptWithActiveSessionKey(secret, TOTP_SECRET_AAD);
       const db = await getDB();
       await db.put('app_state', { ...meta, encryptedSecret: nextEncrypted }, 'totp_meta');
     } catch {}
@@ -243,22 +284,18 @@ export async function reEncryptTotpSecret(newPin?: string, oldPin?: string): Pro
   const meta = await getTotpMeta();
   if (!meta || !meta.enabled || !meta.encryptedSecret) return;
 
-  try {
-    const secret = await decryptTotpSecret(meta.encryptedSecret, oldPin);
-    let nextEncrypted: EncryptedPackage;
-    if (newPin === SESSION_KEY_TOKEN) {
-      nextEncrypted = await encryptWithActiveSessionKey(secret);
-    } else if (newPin) {
-      nextEncrypted = await encryptWithPin(secret, newPin);
-    } else {
-      const deviceKey = await getOrCreateDeviceMasterKey();
-      nextEncrypted = await encryptWithDeviceKey(secret, deviceKey);
-    }
-    const db = await getDB();
-    await db.put('app_state', { ...meta, encryptedSecret: nextEncrypted }, 'totp_meta');
-  } catch (err) {
-    console.warn('TOTP secret re-encryption skipped:', err);
+  const secret = await decryptTotpSecret(meta.encryptedSecret, oldPin);
+  let nextEncrypted: EncryptedPackage;
+  if (newPin === SESSION_KEY_TOKEN) {
+    nextEncrypted = await encryptWithActiveSessionKey(secret, TOTP_SECRET_AAD);
+  } else if (newPin) {
+    nextEncrypted = await encryptWithPin(secret, newPin, undefined, TOTP_SECRET_AAD);
+  } else {
+    const deviceKey = await getOrCreateDeviceMasterKey();
+    nextEncrypted = await encryptWithDeviceKey(secret, deviceKey, TOTP_SECRET_AAD);
   }
+  const db = await getDB();
+  await db.put('app_state', { ...meta, encryptedSecret: nextEncrypted }, 'totp_meta');
 }
 
 export async function disableTotp2FA(): Promise<void> {
@@ -272,89 +309,113 @@ export async function verifyStoredTotpOrRecovery(
   input: string,
   pin?: string
 ): Promise<{ valid: boolean; usedRecovery: boolean; lockoutMs?: number; remainingAttempts?: number }> {
-  const meta = await getTotpMeta();
-  if (!meta || !meta.enabled) return { valid: true, usedRecovery: false };
+  return serializeTotpOp(async () => {
+    const meta = await getTotpMeta();
+    if (!meta || !meta.enabled) return { valid: true, usedRecovery: false };
 
-  const now = Date.now();
-  if (meta.lockoutUntil && now < meta.lockoutUntil) {
-    return { valid: false, usedRecovery: false, lockoutMs: meta.lockoutUntil - now };
-  }
-
-  const db = await getDB();
-  const recordFailure = async (): Promise<{ valid: false; usedRecovery: false; lockoutMs?: number; remainingAttempts?: number }> => {
-    const failed = (meta.failedAttempts || 0) + 1;
-    if (failed >= TOTP_MAX_ATTEMPTS) {
-      const consecutive = (meta.consecutiveLockouts || 0) + 1;
-      const durationMs = Math.min(TOTP_BASE_LOCKOUT_MS * Math.pow(2, consecutive - 1), TOTP_MAX_LOCKOUT_MS);
-      await db.put(
-        'app_state',
-        {
-          ...meta,
-          failedAttempts: 0,
-          consecutiveLockouts: consecutive,
-          lockoutUntil: Date.now() + durationMs,
-        },
-        'totp_meta'
-      );
-      return { valid: false, usedRecovery: false, lockoutMs: durationMs };
+    const now = Date.now();
+    if (meta.lockoutUntil && now < meta.lockoutUntil) {
+      return { valid: false, usedRecovery: false, lockoutMs: meta.lockoutUntil - now };
     }
-    await db.put('app_state', { ...meta, failedAttempts: failed }, 'totp_meta');
-    return {
-      valid: false,
-      usedRecovery: false,
-      remainingAttempts: TOTP_MAX_ATTEMPTS - failed,
-    };
-  };
 
-  const cleaned = (input || '').trim();
-  if (/^\d{6}$/.test(cleaned.replace(/\s+/g, ''))) {
-    const secret = await decryptTotpSecret(meta.encryptedSecret, pin);
-    const { matched, matchedStep } = await verifyTotpCodeWithStep(secret, cleaned, now);
-    if (matched && matchedStep !== null) {
-      // Prevent TOTP token replay within the same or earlier 30s time step
-      if (typeof meta.lastUsedStep === 'number' && matchedStep <= meta.lastUsedStep) {
-        return recordFailure();
+    const db = await getDB();
+    const recordFailure = async (): Promise<{
+      valid: false;
+      usedRecovery: false;
+      lockoutMs?: number;
+      remainingAttempts?: number;
+    }> => {
+      const failed = (meta.failedAttempts || 0) + 1;
+      if (failed >= TOTP_MAX_ATTEMPTS) {
+        const consecutive = (meta.consecutiveLockouts || 0) + 1;
+        const durationMs = Math.min(
+          TOTP_BASE_LOCKOUT_MS * Math.pow(2, consecutive - 1),
+          TOTP_MAX_LOCKOUT_MS
+        );
+        await db.put(
+          'app_state',
+          {
+            ...meta,
+            failedAttempts: 0,
+            consecutiveLockouts: consecutive,
+            lockoutUntil: Date.now() + durationMs,
+          },
+          'totp_meta'
+        );
+        return { valid: false, usedRecovery: false, lockoutMs: durationMs };
       }
+      await db.put('app_state', { ...meta, failedAttempts: failed }, 'totp_meta');
+      return {
+        valid: false,
+        usedRecovery: false,
+        remainingAttempts: TOTP_MAX_ATTEMPTS - failed,
+      };
+    };
+
+    const cleaned = (input || '').trim();
+    if (/^\d{6}$/.test(cleaned.replace(/\s+/g, ''))) {
+      try {
+        const secret = await decryptTotpSecret(meta.encryptedSecret, pin);
+        const { matched, matchedStep } = await verifyTotpCodeWithStep(secret, cleaned, now);
+        if (matched && matchedStep !== null) {
+          // Prevent TOTP token replay within the same or earlier 30s time step
+          if (typeof meta.lastUsedStep === 'number' && matchedStep <= meta.lastUsedStep) {
+            return recordFailure();
+          }
+          await db.put(
+            'app_state',
+            {
+              ...meta,
+              failedAttempts: 0,
+              lockoutUntil: 0,
+              consecutiveLockouts: 0,
+              lastUsedStep: matchedStep,
+            },
+            'totp_meta'
+          );
+          return { valid: true, usedRecovery: false };
+        }
+      } catch {
+        // Count decrypt failures toward lockout instead of leaking unhandled error
+      }
+      return recordFailure();
+    }
+
+    // Check one-time recovery code (salted PBKDF2 for v3, legacy unsalted SHA-256 read-compat)
+    const normalizedRecovery = cleaned.toUpperCase();
+    const inputHash = meta.recoverySalt
+      ? (
+          await computeSaltedPinHash(
+            normalizedRecovery,
+            meta.recoverySalt,
+            meta.recoveryIterations || RECOVERY_KDF_ITERATIONS,
+            null
+          )
+        ).hash
+      : await computeSha256Checksum(normalizedRecovery);
+
+    let matchedIdx = -1;
+    for (let i = 0; i < meta.recoveryHashes.length; i++) {
+      if (constantTimeEqual(meta.recoveryHashes[i], inputHash)) {
+        matchedIdx = i;
+      }
+    }
+    if (matchedIdx >= 0) {
+      const remaining = meta.recoveryHashes.filter((_, i) => i !== matchedIdx);
       await db.put(
         'app_state',
         {
           ...meta,
+          recoveryHashes: remaining,
           failedAttempts: 0,
           lockoutUntil: 0,
           consecutiveLockouts: 0,
-          lastUsedStep: matchedStep,
         },
         'totp_meta'
       );
-      return { valid: true, usedRecovery: false };
+      return { valid: true, usedRecovery: true };
     }
+
     return recordFailure();
-  }
-
-  // Check one-time recovery code (constant-time comparison across all entries)
-  const normalizedRecovery = cleaned.toUpperCase();
-  const inputHash = await computeSha256Checksum(normalizedRecovery);
-  let matchedIdx = -1;
-  for (let i = 0; i < meta.recoveryHashes.length; i++) {
-    if (constantTimeEqual(meta.recoveryHashes[i], inputHash)) {
-      matchedIdx = i;
-    }
-  }
-  if (matchedIdx >= 0) {
-    const remaining = meta.recoveryHashes.filter((_, i) => i !== matchedIdx);
-    await db.put(
-      'app_state',
-      {
-        ...meta,
-        recoveryHashes: remaining,
-        failedAttempts: 0,
-        lockoutUntil: 0,
-        consecutiveLockouts: 0,
-      },
-      'totp_meta'
-    );
-    return { valid: true, usedRecovery: true };
-  }
-
-  return recordFailure();
+  });
 }

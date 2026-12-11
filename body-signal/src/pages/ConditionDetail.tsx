@@ -35,6 +35,7 @@ import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { DiagnosticRevision, PainLogRevision } from '../types/health';
 import { triggerHaptic } from '../utils/native';
+import { copySensitiveText } from '../utils/clipboard';
 import { calculateInsuranceClaimStatus } from '../utils/insurance';
 import { parseLocalDate } from '../utils/dateUtils';
 import ConditionMedList from '../components/ConditionMedList';
@@ -371,20 +372,32 @@ export const ConditionDetailPage: React.FC = () => {
     if (!doctorSummary) return;
     triggerHaptic();
     try {
-      await navigator.clipboard.writeText(doctorSummary.plainText);
+      const res = await copySensitiveText(doctorSummary.plainText, {
+        ttlMs: CLIPBOARD_CLEAR_MS,
+        label: 'Bignal Doctor Summary',
+      });
+      if (!res.success) {
+        throw new Error('Clipboard unavailable');
+      }
       setCopiedSummary(true);
       setTimeout(() => setCopiedSummary(false), 2500);
       showToast(
-        isEn
+        res.sensitiveMarked
+          ? isEn
+            ? 'Summary copied privately (hidden from clipboard history, clears in 60s).'
+            : '요약이 보안 복사되었습니다 (클립보드 히스토리 제외, 60초 후 자동 비움).'
+          : isEn
           ? 'Summary copied. Plaintext may stay in OS clipboard history (auto-clears in 60s).'
           : '요약이 복사되었습니다. OS 클립보드 평문 잔류에 주의하세요 (60초 후 자동 비움).',
         { variant: 'warning', durationMs: 4500 }
       );
-      if (clipboardTimerRef.current) clearTimeout(clipboardTimerRef.current);
-      clipboardTimerRef.current = setTimeout(() => {
-        clipboardTimerRef.current = null;
-        navigator.clipboard?.writeText('').catch(() => {});
-      }, CLIPBOARD_CLEAR_MS);
+      if (!res.sensitiveMarked) {
+        if (clipboardTimerRef.current) clearTimeout(clipboardTimerRef.current);
+        clipboardTimerRef.current = setTimeout(() => {
+          clipboardTimerRef.current = null;
+          navigator.clipboard?.writeText('').catch(() => {});
+        }, CLIPBOARD_CLEAR_MS);
+      }
     } catch {
       setCopiedSummary(false);
       showToast(

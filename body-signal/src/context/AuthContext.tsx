@@ -8,14 +8,22 @@ import {
   setAppPin,
   removeAppPin,
   checkLockout,
+  resolveVaultHardwarePepper,
   FIXED_PIN_LENGTH,
 } from '../utils/pin';
 import {
+  DEFAULT_PBKDF2_ITERATIONS,
   SESSION_KEY_TOKEN,
   initSessionCryptoKeyFromPin,
   clearSessionCryptoKey,
+  isSessionHardwareBound,
 } from '../utils/crypto';
-import { reEncryptHealthData, migratePinRecordsToSessionKey } from '../utils/storage';
+import {
+  clearCachedDeviceMasterKey,
+  reEncryptHealthData,
+  migratePinRecordsToSessionKey,
+  VaultSecretMode,
+} from '../utils/storage';
 import SecureAuth, { isNativeAndroidSecureAuth } from '../utils/secureAuthBridge';
 import {
   checkBiometricAvailability,
@@ -39,6 +47,9 @@ interface AuthContextValue {
   isDeviceCompromised: boolean;
   deviceIntegrityReason: string;
   pinLengthHint: number;
+  secretMode: VaultSecretMode;
+  isHardwareBound: boolean;
+  kdfIterations: number;
   isOsCredentialOnly: boolean;
   activeSessionPin: string | null;
   lockoutRemainingMs: number;
@@ -57,19 +68,32 @@ interface AuthContextValue {
   setupOsCredentialLockWithRecovery: () => Promise<{ success: boolean; recoveryPin?: string }>;
   enableTotp: (secret: string, recoveryCodes: string[]) => Promise<void>;
   disableTotp: (verificationCode: string) => Promise<{ success: boolean; message?: string }>;
-  setupNewPin: (pin: string) => Promise<{ biometricSynced: boolean }>;
+  setupNewPin: (
+    pin: string,
+    options?: { secretMode?: VaultSecretMode }
+  ) => Promise<{ biometricSynced: boolean }>;
   disablePin: () => Promise<void>;
   lockApp: () => void;
   beginExternalPickerGrace: (durationMs?: number) => void;
+  endExternalPickerGrace: () => void;
   verifySensitiveActionPin: (pin: string) => Promise<{ success: boolean; message?: string }>;
   verifySensitiveActionBiometric: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-// Auto-lock timeout when backgrounded (default 60 seconds) and idle timeout (3 minutes)
+// Background immediate lock grace (1.5s), max auto-lock timeout (60s), idle lock (3m), and 2FA pending-PIN wipe (60s)
+const BACKGROUND_LOCK_DELAY_MS = 1500;
 const AUTO_LOCK_TIMEOUT_MS = 60_000;
 const IDLE_LOCK_TIMEOUT_MS = 3 * 60_000;
+const TWO_FACTOR_PENDING_TIMEOUT_MS = 60_000;
+
+function emitAuthSessionChanged(unlocked: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent('bignal:auth-session-changed', { detail: { unlocked } }));
+  } catch {}
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isAuthReady, setIsAuthReady] = useState(false);
@@ -78,6 +102,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isDeviceCompromised, setIsDeviceCompromised] = useState(false);
   const [deviceIntegrityReason, setDeviceIntegrityReason] = useState('');
   const [pinLengthHint, setPinLengthHint] = useState(FIXED_PIN_LENGTH);
+  const [secretMode, setSecretMode] = useState<VaultSecretMode>('pin6');
+  const [isHardwareBound, setIsHardwareBound] = useState(false);
+  const [kdfIterations, setKdfIterations] = useState(DEFAULT_PBKDF2_ITERATIONS);
   const [isOsCredentialOnly, setIsOsCredentialOnly] = useState(false);
   const [activeSessionPin, setActiveSessionPin] = useState<string | null>(null);
   const [lockoutRemainingMs, setLockoutRemainingMs] = useState(0);
@@ -88,6 +115,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [pendingTwoFactor, setPendingTwoFactor] = useState(false);
 
   const backgroundTimeRef = useRef<number | null>(null);
+  const backgroundLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const externalPickerGraceUntilRef = useRef<number | null>(null);
   const isPinSetRef = useRef<boolean>(false);
   const isTotpEnabledRef = useRef<boolean>(false);
@@ -95,8 +123,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const pinLengthHintRef = useRef<number>(FIXED_PIN_LENGTH);
   const pendingPinRef = useRef<string | null>(null);
 
-  const beginExternalPickerGrace = useCallback((durationMs = 180_000) => {
-    externalPickerGraceUntilRef.current = Date.now() + durationMs;
+  const purgeLockedSessionMemory = useCallback(() => {
+    clearSessionCryptoKey();
+    clearCachedDeviceMasterKey();
+    pendingPinRef.current = null;
+    setPendingTwoFactor(false);
+    setActiveSessionPin(null);
+    setIsUnlocked(false);
+    emitAuthSessionChanged(false);
+    if (isNativeAndroidSecureAuth()) {
+      SecureAuth.clearWebViewMemory().catch(() => {});
+    }
+  }, []);
+
+  const beginExternalPickerGrace = useCallback((durationMs = 45_000) => {
+    externalPickerGraceUntilRef.current = Date.now() + Math.min(durationMs, 90_000);
+  }, []);
+
+  const endExternalPickerGrace = useCallback(() => {
+    externalPickerGraceUntilRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -119,23 +164,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!isNativeAndroidSecureAuth()) return true;
     try {
       const res = await SecureAuth.checkDeviceIntegrity();
-      if (res && res.secure === false) {
-        clearSessionCryptoKey();
-        pendingPinRef.current = null;
-        setPendingTwoFactor(false);
-        setActiveSessionPin(null);
-        setIsUnlocked(false);
+      if (!res || res.secure !== true) {
+        purgeLockedSessionMemory();
         setIsDeviceCompromised(true);
         setDeviceIntegrityReason(
-          res.reason || '루팅 또는 보안 변조가 감지되어 앱을 실행할 수 없습니다.'
+          res?.reason || '루팅 또는 보안 변조가 감지되어 앱을 실행할 수 없습니다.'
         );
         return false;
       }
+      return true;
     } catch {
-      // Fail-closed if native integrity bridge fails unexpectedly on Android
+      // Strictly Fail-Closed if native integrity bridge throws or is tampered with on Android
+      purgeLockedSessionMemory();
+      setIsDeviceCompromised(true);
+      setDeviceIntegrityReason(
+        '보안 무결성 검증 브리지 오류가 발생하여 앱 실행을 차단했습니다.'
+      );
+      return false;
     }
-    return true;
-  }, []);
+  }, [purgeLockedSessionMemory]);
 
   useEffect(() => {
     let mounted = true;
@@ -157,9 +204,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         pinLengthHintRef.current = pinReq.pinLength;
         setIsPinSet(configured);
         setPinLengthHint(pinReq.pinLength);
+        setSecretMode(pinReq.secretMode);
+        setIsHardwareBound(pinReq.hwBound);
+        setKdfIterations(pinReq.kdfIterations);
         setIsOsCredentialOnly(pinReq.isOsCredentialOnly);
         // Gate unlocked state behind both device integrity and configured PIN
-        setIsUnlocked(deviceOk && !configured);
+        const initialUnlocked = deviceOk && !configured;
+        setIsUnlocked(initialUnlocked);
         if (lockout.isLocked) {
           setLockoutRemainingMs(lockout.remainingMs);
         }
@@ -180,30 +231,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       });
 
-    // Background Privacy Shield & Auto-lock / Re-entry Lock Listener (Feedback #5)
+    // Background Privacy Shield & Immediate Background RAM Purge
     const onAppBackground = () => {
       backgroundTimeRef.current = Date.now();
       setIsPrivacyMasked(true);
+      if (backgroundLockTimerRef.current) {
+        clearTimeout(backgroundLockTimerRef.current);
+        backgroundLockTimerRef.current = null;
+      }
+      const graceUntil = externalPickerGraceUntilRef.current;
+      const inExternalPickerGrace = Boolean(graceUntil && Date.now() <= graceUntil);
+      if (isPinSetRef.current && !inExternalPickerGrace) {
+        backgroundLockTimerRef.current = setTimeout(() => {
+          backgroundLockTimerRef.current = null;
+          const activeGrace = externalPickerGraceUntilRef.current;
+          if (activeGrace && Date.now() <= activeGrace) return;
+          if (isPinSetRef.current) {
+            purgeLockedSessionMemory();
+          }
+        }, BACKGROUND_LOCK_DELAY_MS);
+      }
     };
 
     const onAppForeground = () => {
       setIsPrivacyMasked(false);
+      if (backgroundLockTimerRef.current) {
+        clearTimeout(backgroundLockTimerRef.current);
+        backgroundLockTimerRef.current = null;
+      }
       verifyNativeDeviceIntegrity();
       const graceUntil = externalPickerGraceUntilRef.current;
       externalPickerGraceUntilRef.current = null;
       const inExternalPickerGrace = Boolean(graceUntil && Date.now() <= graceUntil);
       if (backgroundTimeRef.current && isPinSetRef.current) {
         const elapsed = Date.now() - backgroundTimeRef.current;
-        // Skip instant 1s re-lock once while returning from an active OS photo picker / biometric prompt
-        if (!inExternalPickerGrace && (elapsed >= 1000 || elapsed >= AUTO_LOCK_TIMEOUT_MS)) {
-          clearSessionCryptoKey();
-          pendingPinRef.current = null;
-          setPendingTwoFactor(false);
-          setActiveSessionPin(null);
-          setIsUnlocked(false);
-          if (isNativeAndroidSecureAuth()) {
-            SecureAuth.clearWebViewMemory().catch(() => {});
-          }
+        if (!inExternalPickerGrace && (elapsed >= BACKGROUND_LOCK_DELAY_MS || elapsed >= AUTO_LOCK_TIMEOUT_MS)) {
+          purgeLockedSessionMemory();
         }
       }
       backgroundTimeRef.current = null;
@@ -236,12 +299,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => {
       mounted = false;
+      if (backgroundLockTimerRef.current) {
+        clearTimeout(backgroundLockTimerRef.current);
+        backgroundLockTimerRef.current = null;
+      }
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (appStateHandle) {
         appStateHandle.remove().catch(() => {});
       }
     };
-  }, []);
+  }, [verifyNativeDeviceIntegrity, purgeLockedSessionMemory]);
+
+  // Wipe pending 2FA plaintext PIN automatically after 60s inactivity
+  useEffect(() => {
+    if (!pendingTwoFactor) return;
+    const timer = setTimeout(() => {
+      pendingPinRef.current = null;
+      setPendingTwoFactor(false);
+    }, TWO_FACTOR_PENDING_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [pendingTwoFactor]);
 
   // Lockout countdown timer
   useEffect(() => {
@@ -265,14 +342,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const resetIdleTimer = () => {
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
-        clearSessionCryptoKey();
-        pendingPinRef.current = null;
-        setPendingTwoFactor(false);
-        setActiveSessionPin(null);
-        setIsUnlocked(false);
-        if (isNativeAndroidSecureAuth()) {
-          SecureAuth.clearWebViewMemory().catch(() => {});
-        }
+        purgeLockedSessionMemory();
       }, IDLE_LOCK_TIMEOUT_MS);
     };
 
@@ -283,14 +353,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (idleTimer) clearTimeout(idleTimer);
       events.forEach((ev) => window.removeEventListener(ev, resetIdleTimer));
     };
-  }, [isUnlocked, isPinSet]);
+  }, [isUnlocked, isPinSet, purgeLockedSessionMemory]);
 
   const establishNonExtractableSession = async (pin: string) => {
+    const pepper = await resolveVaultHardwarePepper();
     const sessionSalt = await ensurePinSessionSalt();
-    await initSessionCryptoKeyFromPin(pin, sessionSalt);
+    await initSessionCryptoKeyFromPin(pin, sessionSalt, DEFAULT_PBKDF2_ITERATIONS, pepper);
     await migratePinRecordsToSessionKey(pin);
+    setIsHardwareBound(isSessionHardwareBound());
+    setKdfIterations(DEFAULT_PBKDF2_ITERATIONS);
     setActiveSessionPin(SESSION_KEY_TOKEN);
     setIsUnlocked(true);
+    emitAuthSessionChanged(true);
   };
 
   const completePrimaryFactor = async (pin: string, bypassSecondFactor = false): Promise<boolean> => {
@@ -324,7 +398,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       success: false,
       message: isEnUi()
         ? `Incorrect PIN. (${left} attempts remaining)`
-        : `PIN이 일치하지 않습니다. (남은 기회: ${left}회)`,
+        : `PIN/암호가 일치하지 않습니다. (남은 기회: ${left}회)`,
     };
   };
 
@@ -398,6 +472,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await establishNonExtractableSession(pendingPin);
     } else {
       setIsUnlocked(true);
+      emitAuthSessionChanged(true);
     }
     return { success: true, usedRecovery: res.usedRecovery };
   };
@@ -417,16 +492,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           digits.push(String(buf[i] % 10));
         }
       }
+      buf.fill(0);
     }
     return digits.join('');
   };
 
   const setupOsCredentialLockWithRecovery = async (): Promise<{ success: boolean; recoveryPin?: string }> => {
     if (!isBiometricAvailable) return { success: false };
+    const pepper = await resolveVaultHardwarePepper();
     // Generate a strong 16-digit unbiased random internal PIN sealed by AndroidKeyStore
     const randomPin = generateUnbiasedRandomDigits(16);
     await reEncryptHealthData(randomPin, activeSessionPin || undefined);
-    const sessionSalt = await setAppPin(randomPin, { isOsCredentialOnly: true });
+    const sessionSalt = await setAppPin(randomPin, {
+      isOsCredentialOnly: true,
+      secretMode: 'os_credential',
+    });
     const enrolled = await enrollBiometrics(randomPin, { allowDeviceCredential: true });
     if (!enrolled) {
       await reEncryptHealthData(activeSessionPin || undefined, randomPin);
@@ -435,14 +515,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return { success: false };
     }
-    await initSessionCryptoKeyFromPin(randomPin, sessionSalt);
+    await initSessionCryptoKeyFromPin(randomPin, sessionSalt, DEFAULT_PBKDF2_ITERATIONS, pepper);
     await migratePinRecordsToSessionKey(randomPin);
     setIsPinSet(true);
     setPinLengthHint(16);
+    setSecretMode('os_credential');
+    setIsHardwareBound(isSessionHardwareBound());
+    setKdfIterations(DEFAULT_PBKDF2_ITERATIONS);
     setIsOsCredentialOnly(true);
     setIsBiometricEnabled(true);
     setActiveSessionPin(SESSION_KEY_TOKEN);
     setIsUnlocked(true);
+    emitAuthSessionChanged(true);
     return { success: true, recoveryPin: randomPin };
   };
 
@@ -506,32 +590,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const setupNewPin = async (pin: string): Promise<{ biometricSynced: boolean }> => {
+  const setupNewPin = async (
+    pin: string,
+    options?: { secretMode?: VaultSecretMode }
+  ): Promise<{ biometricSynced: boolean }> => {
+    const nextMode: VaultSecretMode = options?.secretMode || 'pin6';
+    const pepper = await resolveVaultHardwarePepper();
+
+    // 1. Validate & re-encrypt existing vault FIRST (throws on decrypt error before touching pin_meta)
     await reEncryptHealthData(pin, activeSessionPin || undefined);
-    const sessionSalt = await setAppPin(pin, { isOsCredentialOnly: false });
+    // 2. Persist updated PinMeta with 600k PBKDF2 + hardware pepper binding
+    const sessionSalt = await setAppPin(pin, {
+      isOsCredentialOnly: false,
+      secretMode: nextMode,
+    });
     isOsCredentialOnlyRef.current = false;
     pinLengthHintRef.current = pin.length;
-    await initSessionCryptoKeyFromPin(pin, sessionSalt);
+    await initSessionCryptoKeyFromPin(pin, sessionSalt, DEFAULT_PBKDF2_ITERATIONS, pepper);
     await migratePinRecordsToSessionKey(pin);
     let biometricSynced = true;
     if (isBiometricEnabled) {
       biometricSynced = await updateBiometricPinToken(pin);
       if (!biometricSynced) {
-        // Keep KeyStore & UI consistent if user cancels biometric re-enrollment
         await disableBiometrics();
         setIsBiometricEnabled(false);
       }
     }
     setIsPinSet(true);
     setPinLengthHint(pin.length);
+    setSecretMode(nextMode);
+    setIsHardwareBound(isSessionHardwareBound());
+    setKdfIterations(DEFAULT_PBKDF2_ITERATIONS);
     setIsOsCredentialOnly(false);
     setIsBiometricAvailable(await checkBiometricAvailability({ allowDeviceCredential: false }));
     setActiveSessionPin(SESSION_KEY_TOKEN);
     setIsUnlocked(true);
+    emitAuthSessionChanged(true);
     return { biometricSynced };
   };
 
   const disablePin = async () => {
+    // Guard against unauthenticated invocation
+    if (isPinSet && !isUnlocked) {
+      throw new Error('잠금 해제된 상태에서만 PIN을 변경하거나 해제할 수 있습니다.');
+    }
     await reEncryptHealthData(undefined, activeSessionPin || undefined);
     await removeAppPin();
     await disableBiometrics();
@@ -544,9 +646,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPendingTwoFactor(false);
     setIsPinSet(false);
     setPinLengthHint(FIXED_PIN_LENGTH);
+    setSecretMode('pin6');
+    setIsHardwareBound(false);
     setIsOsCredentialOnly(false);
     setActiveSessionPin(null);
     setIsUnlocked(true);
+    emitAuthSessionChanged(true);
   };
 
   const verifySensitiveActionPin = async (
@@ -566,7 +671,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isDeviceCompromised || !isBiometricEnabled || lockoutRemainingMs > 0) {
       return false;
     }
-    beginExternalPickerGrace(120_000);
+    beginExternalPickerGrace(60_000);
     try {
       const result = await authenticateWithBiometrics({
         allowDeviceCredential: isOsCredentialOnlyRef.current,
@@ -580,14 +685,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const lockApp = () => {
     if (isPinSet) {
-      clearSessionCryptoKey();
-      pendingPinRef.current = null;
-      setPendingTwoFactor(false);
-      setActiveSessionPin(null);
-      setIsUnlocked(false);
-      if (isNativeAndroidSecureAuth()) {
-        SecureAuth.clearWebViewMemory().catch(() => {});
-      }
+      purgeLockedSessionMemory();
     }
   };
 
@@ -600,6 +698,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isDeviceCompromised,
         deviceIntegrityReason,
         pinLengthHint,
+        secretMode,
+        isHardwareBound,
+        kdfIterations,
         isOsCredentialOnly,
         activeSessionPin,
         lockoutRemainingMs,
@@ -622,13 +723,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         disablePin,
         lockApp,
         beginExternalPickerGrace,
+        endExternalPickerGrace,
         verifySensitiveActionPin,
         verifySensitiveActionBiometric,
       }}
     >
       {/* Privacy Mask for App Switcher */}
       {isPrivacyMasked && isPinSet && (
-        <div className="fixed inset-0 z-[100] bg-slate-900 flex items-center justify-center text-white p-6">
+        <div className="fixed inset-0 z-[100] bg-slate-950/95 backdrop-blur-xl flex items-center justify-center text-white p-6">
           <div className="text-center space-y-2">
             <div className="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-400 mx-auto flex items-center justify-center font-black">
               🔒

@@ -8,7 +8,12 @@ import {
   LanguagePreference,
   VisualQualityPreference,
 } from '../types/health';
-import { loadUserSettings, saveUserSettings, DEFAULT_SETTINGS } from '../utils/storage';
+import {
+  loadUserSettings,
+  saveUserSettings,
+  DEFAULT_SETTINGS,
+  scrubPrivateSettingsFromMemory,
+} from '../utils/storage';
 import {
   collectDeviceCapabilitySignals,
   resolveVisualQuality,
@@ -133,6 +138,31 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       .finally(() => {
         setIsSettingsLoaded(true);
       });
+  }, []);
+
+  // Synchronize sensitive clinical settings (medicationPresets, symptomPresets, filterPresets, localLlm)
+  // with AuthContext lock/unlock transitions so PHI never stays in memory while locked.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleAuthSession = (ev: Event) => {
+      const unlocked = Boolean((ev as CustomEvent<{ unlocked?: boolean }>).detail?.unlocked);
+      if (unlocked) {
+        void loadUserSettings().then((loaded) => {
+          settingsRef.current = loaded;
+          setSettings(loaded);
+          applyTheme(loaded.theme, loaded.themeAccent);
+          setHapticsEnabled(loaded.hapticsEnabled);
+        });
+      } else {
+        const scrubbed = scrubPrivateSettingsFromMemory(settingsRef.current);
+        settingsRef.current = scrubbed;
+        setSettings(scrubbed);
+      }
+    };
+    window.addEventListener('bignal:auth-session-changed', handleAuthSession);
+    return () => {
+      window.removeEventListener('bignal:auth-session-changed', handleAuthSession);
+    };
   }, []);
 
   // Real-time OS language change listener when settings.language === 'system'

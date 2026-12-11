@@ -38,12 +38,18 @@ import {
   importKeyFromHex,
 } from './crypto';
 import SecureAuth, { isNativeAndroidSecureAuth } from './secureAuthBridge';
+import { DEFAULT_LLM_CONFIG } from './localLlm';
 import { normalizeIsoTimestamp, normalizeLocalYmd } from './dateUtils';
 import { isRecord } from './errors';
 
 const DB_NAME = 'bignal_mobile_db';
 const DB_VERSION = 3;
 const LEGACY_STORAGE_KEY = 'bs-data-v2';
+const HEALTH_DATA_AAD = 'bignal:v2|app_state|health_data';
+const USER_SETTINGS_PUBLIC_AAD = 'bignal:v2|app_state|user_settings';
+const USER_SETTINGS_PRIVATE_AAD = 'bignal:v2|app_state|user_settings_private';
+
+export type VaultSecretMode = 'pin6' | 'passphrase' | 'os_credential';
 
 interface BignalDBSchema extends DBSchema {
   app_state: {
@@ -457,9 +463,14 @@ export async function migrateLegacyDataIfNeeded(): Promise<HealthDataPayload | n
 
 let cachedDeviceMasterKey: CryptoKey | null = null;
 
+export function clearCachedDeviceMasterKey(): void {
+  cachedDeviceMasterKey = null;
+}
+
 /**
  * Retrieves the persistent device master key, or generates a new 256-bit AES-GCM key
  * and saves it into the secure local device key store.
+ * On native Android, fails closed if AndroidKeyStore is unavailable (never falls back to plaintext IndexedDB).
  */
 export async function getOrCreateDeviceMasterKey(): Promise<CryptoKey> {
   if (cachedDeviceMasterKey) {
@@ -483,33 +494,30 @@ export async function getOrCreateDeviceMasterKey(): Promise<CryptoKey> {
     hexKey = localStorage.getItem('bs-device-master-key-v1');
   }
 
-  // Native Android: seal/retrieve device master key inside hardware-backed AndroidKeyStore
+  // Native Android: seal/retrieve device master key inside hardware-backed AndroidKeyStore (FAIL-CLOSED)
   if (isNativeAndroidSecureAuth()) {
-    try {
-      const res = await SecureAuth.getOrCreateDeviceMasterKeyHex({
-        migrateHexKey: hexKey || undefined,
-      });
-      if (res?.hexKey) {
-        // Purge legacy plaintext copies from WebView storage once sealed in AndroidKeyStore
-        if (db.objectStoreNames.contains('device_key_store')) {
-          try {
-            await db.delete('device_key_store', 'master_key');
-          } catch {}
-        }
-        try {
-          await db.delete('app_state', 'device_master_key');
-        } catch {}
-        if (typeof localStorage !== 'undefined') {
-          try {
-            localStorage.removeItem('bs-device-master-key-v1');
-          } catch {}
-        }
-        cachedDeviceMasterKey = await importKeyFromHex(res.hexKey);
-        return cachedDeviceMasterKey;
-      }
-    } catch (err) {
-      console.warn('AndroidKeyStore device key bridge fallback:', err);
+    const res = await SecureAuth.getOrCreateDeviceMasterKeyHex({
+      migrateHexKey: hexKey || undefined,
+    });
+    if (!res?.hexKey || !/^[0-9a-fA-F]{64}$/.test(res.hexKey)) {
+      throw new Error('AndroidKeyStore 기기 키를 안전하게 초기화할 수 없습니다.');
     }
+    // Purge legacy plaintext copies from WebView storage once sealed in AndroidKeyStore
+    if (db.objectStoreNames.contains('device_key_store')) {
+      try {
+        await db.delete('device_key_store', 'master_key');
+      } catch {}
+    }
+    try {
+      await db.delete('app_state', 'device_master_key');
+    } catch {}
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem('bs-device-master-key-v1');
+      } catch {}
+    }
+    cachedDeviceMasterKey = await importKeyFromHex(res.hexKey);
+    return cachedDeviceMasterKey;
   }
 
   if (!hexKey) {
@@ -580,8 +588,8 @@ export async function loadHealthData(pin?: string): Promise<{ data: HealthDataPa
       try {
         const decryptedJson =
           pin === SESSION_KEY_TOKEN
-            ? await decryptWithActiveSessionKey(pkg)
-            : await decryptWithPin(pkg, pin);
+            ? await decryptWithActiveSessionKey(pkg, HEALTH_DATA_AAD)
+            : await decryptWithPin(pkg, pin, HEALTH_DATA_AAD);
         const { payload, didMigrate } = parseAndRecoverJson(decryptedJson);
         if (didMigrate) {
           await saveHealthData(payload, pin).catch(() => {});
@@ -592,7 +600,7 @@ export async function loadHealthData(pin?: string): Promise<{ data: HealthDataPa
         if (pkg.mode === 'device') {
           try {
             const deviceKey = await getOrCreateDeviceMasterKey();
-            const decryptedJson = await decryptWithDeviceKey(pkg, deviceKey);
+            const decryptedJson = await decryptWithDeviceKey(pkg, deviceKey, HEALTH_DATA_AAD);
             const { payload } = parseAndRecoverJson(decryptedJson);
             await saveHealthData(payload, pin);
             return { data: payload, isEncrypted: true };
@@ -605,7 +613,7 @@ export async function loadHealthData(pin?: string): Promise<{ data: HealthDataPa
     // No PIN configured on device -> decrypt using persistent device master key
     try {
       const deviceKey = await getOrCreateDeviceMasterKey();
-      const decryptedJson = await decryptWithDeviceKey(pkg, deviceKey);
+      const decryptedJson = await decryptWithDeviceKey(pkg, deviceKey, HEALTH_DATA_AAD);
       const { payload, didMigrate } = parseAndRecoverJson(decryptedJson);
       if (didMigrate) {
         await saveHealthData(payload, pin).catch(() => {});
@@ -613,7 +621,7 @@ export async function loadHealthData(pin?: string): Promise<{ data: HealthDataPa
       return { data: payload, isEncrypted: true };
     } catch {
       if (pin) {
-        const decryptedJson = await decryptWithPin(pkg, pin);
+        const decryptedJson = await decryptWithPin(pkg, pin, HEALTH_DATA_AAD);
         const { payload, didMigrate } = parseAndRecoverJson(decryptedJson);
         if (didMigrate) {
           await saveHealthData(payload, pin).catch(() => {});
@@ -647,22 +655,21 @@ export async function saveHealthData(data: HealthDataPayload, pin?: string): Pro
 
   const jsonStr = JSON.stringify(toSave);
   if (pin === SESSION_KEY_TOKEN) {
-    const encrypted = await encryptWithActiveSessionKey(jsonStr);
+    const encrypted = await encryptWithActiveSessionKey(jsonStr, HEALTH_DATA_AAD);
     await db.put('app_state', { ...encrypted, mode: 'pin' }, 'health_data');
   } else if (pin) {
-    const encrypted = await encryptWithPin(jsonStr, pin);
+    const encrypted = await encryptWithPin(jsonStr, pin, undefined, HEALTH_DATA_AAD);
     await db.put('app_state', { ...encrypted, mode: 'pin' }, 'health_data');
   } else {
     const deviceKey = await getOrCreateDeviceMasterKey();
-    const encrypted = await encryptWithDeviceKey(jsonStr, deviceKey);
+    const encrypted = await encryptWithDeviceKey(jsonStr, deviceKey, HEALTH_DATA_AAD);
     await db.put('app_state', { ...encrypted, mode: 'device' }, 'health_data');
   }
 }
 
 /**
- * Migrates any PIN-encrypted records (health_data, encrypted_media, totp_meta)
- * onto the PinMeta sessionSalt so the non-extractable session CryptoKey can
- * encrypt and decrypt everything without holding the raw PIN in JS state.
+ * Migrates any PIN-encrypted records (health_data, user_settings_private, encrypted_media, totp_meta)
+ * onto the active 600k + AAD (+ Android hardware pepper) session CryptoKey so raw PINs never stay in JS state.
  */
 export async function migratePinRecordsToSessionKey(rawPin: string): Promise<void> {
   if (!hasActiveSessionCryptoKey()) return;
@@ -671,18 +678,42 @@ export async function migratePinRecordsToSessionKey(rawPin: string): Promise<voi
   if (isEncryptedPackage(record)) {
     const pkg = record;
     try {
-      await decryptWithActiveSessionKey(pkg);
+      if (pkg.aad?.startsWith(HEALTH_DATA_AAD)) {
+        await decryptWithActiveSessionKey(pkg, HEALTH_DATA_AAD);
+      } else {
+        throw new Error('Upgrade health_data to AAD + active session KDF');
+      }
     } catch {
       try {
         const plain =
           pkg.mode === 'device'
-            ? await decryptWithDeviceKey(pkg, await getOrCreateDeviceMasterKey())
-            : await decryptWithPin(pkg, rawPin);
-        const reWrapped = await encryptWithActiveSessionKey(plain);
+            ? await decryptWithDeviceKey(pkg, await getOrCreateDeviceMasterKey(), HEALTH_DATA_AAD)
+            : await decryptWithPin(pkg, rawPin, HEALTH_DATA_AAD);
+        const reWrapped = await encryptWithActiveSessionKey(plain, HEALTH_DATA_AAD);
         await db.put('app_state', { ...reWrapped, mode: 'pin' }, 'health_data');
       } catch {}
     }
   }
+
+  // Migrate legacy clinical presets from deviceKey user_settings into PIN-encrypted user_settings_private
+  try {
+    const existingPrivate = await db.get('app_state', 'user_settings_private');
+    if (isEncryptedPackage(existingPrivate)) {
+      try {
+        if (!existingPrivate.aad?.startsWith(USER_SETTINGS_PRIVATE_AAD)) {
+          throw new Error('Upgrade private settings to AAD');
+        }
+        await decryptWithActiveSessionKey(existingPrivate, USER_SETTINGS_PRIVATE_AAD);
+      } catch {
+        const plainPriv = await decryptWithPin(existingPrivate, rawPin, USER_SETTINGS_PRIVATE_AAD);
+        const reWrappedPriv = await encryptWithActiveSessionKey(plainPriv, USER_SETTINGS_PRIVATE_AAD);
+        await db.put('app_state', { ...reWrappedPriv, mode: 'pin' }, 'user_settings_private');
+      }
+    } else {
+      const loadedFull = await loadUserSettings();
+      await saveUserSettings(loadedFull);
+    }
+  } catch {}
 
   try {
     const { migrateMediaToSessionKey } = await import('./mediaStorage');
@@ -696,7 +727,8 @@ export async function migratePinRecordsToSessionKey(rawPin: string): Promise<voi
 }
 
 /**
- * Re-encrypts health data when PIN is added, changed, or removed.
+ * Re-encrypts health data, private settings, diagnostic media, and TOTP secret when PIN/passphrase changes.
+ * Fails closed (throws) on any decryption failure of existing encrypted records to prevent silent data loss.
  */
 export async function reEncryptHealthData(newPin?: string, oldPin?: string): Promise<void> {
   const db = await getDB();
@@ -707,54 +739,77 @@ export async function reEncryptHealthData(newPin?: string, oldPin?: string): Pro
       const pkg = record;
       if (oldPin === SESSION_KEY_TOKEN) {
         try {
-          const json = await decryptWithActiveSessionKey(pkg);
+          const json = await decryptWithActiveSessionKey(pkg, HEALTH_DATA_AAD);
           payload = parseAndRecoverJson(json).payload;
         } catch {}
       } else if (oldPin) {
         try {
-          const json = await decryptWithPin(pkg, oldPin);
+          const json = await decryptWithPin(pkg, oldPin, HEALTH_DATA_AAD);
           payload = parseAndRecoverJson(json).payload;
         } catch {}
       }
       if (!payload && hasActiveSessionCryptoKey()) {
         try {
-          const json = await decryptWithActiveSessionKey(pkg);
+          const json = await decryptWithActiveSessionKey(pkg, HEALTH_DATA_AAD);
+          payload = parseAndRecoverJson(json).payload;
+        } catch {}
+      }
+      if (!payload && pkg.mode === 'device') {
+        try {
+          const deviceKey = await getOrCreateDeviceMasterKey();
+          const json = await decryptWithDeviceKey(pkg, deviceKey, HEALTH_DATA_AAD);
           payload = parseAndRecoverJson(json).payload;
         } catch {}
       }
       if (!payload) {
-        try {
-          const deviceKey = await getOrCreateDeviceMasterKey();
-          const json = await decryptWithDeviceKey(pkg, deviceKey);
-          payload = parseAndRecoverJson(json).payload;
-        } catch {}
+        throw new Error('기존 건강 데이터 복호화에 실패하여 암호 키 변경을 중단했습니다.');
       }
     } else {
+      payload = recoverAndNormalizeHealthPayload(record).payload;
+    }
+
+    await saveHealthData(payload, newPin);
+  }
+
+  // Re-encrypt private clinical settings slice (medicationPresets, symptomPresets, filterPresets, localLlm)
+  const privRecord = await db.get('app_state', 'user_settings_private');
+  if (isEncryptedPackage(privRecord)) {
+    let privPlain: string | null = null;
+    if (oldPin === SESSION_KEY_TOKEN) {
       try {
-        payload = recoverAndNormalizeHealthPayload(record).payload;
+        privPlain = await decryptWithActiveSessionKey(privRecord, USER_SETTINGS_PRIVATE_AAD);
+      } catch {}
+    } else if (oldPin) {
+      try {
+        privPlain = await decryptWithPin(privRecord, oldPin, USER_SETTINGS_PRIVATE_AAD);
       } catch {}
     }
-
-    if (payload) {
-      await saveHealthData(payload, newPin);
+    if (!privPlain && hasActiveSessionCryptoKey()) {
+      try {
+        privPlain = await decryptWithActiveSessionKey(privRecord, USER_SETTINGS_PRIVATE_AAD);
+      } catch {}
+    }
+    if (!privPlain) {
+      throw new Error('민감 설정(약물·증상 프리셋) 복호화에 실패하여 키 변경을 중단했습니다.');
+    }
+    if (newPin === SESSION_KEY_TOKEN) {
+      const nextPriv = await encryptWithActiveSessionKey(privPlain, USER_SETTINGS_PRIVATE_AAD);
+      await db.put('app_state', { ...nextPriv, mode: 'pin' }, 'user_settings_private');
+    } else if (newPin) {
+      const nextPriv = await encryptWithPin(privPlain, newPin, undefined, USER_SETTINGS_PRIVATE_AAD);
+      await db.put('app_state', { ...nextPriv, mode: 'pin' }, 'user_settings_private');
+    } else {
+      await db.delete('app_state', 'user_settings_private');
     }
   }
 
-  // Re-encrypt all stored diagnostic photos with the new active key
-  try {
-    const { reEncryptAllMedia } = await import('./mediaStorage');
-    await reEncryptAllMedia(newPin, oldPin);
-  } catch (err) {
-    console.warn('Media re-encryption warning:', err);
-  }
+  // Re-encrypt all stored diagnostic photos with the new active key (propagates error on decrypt failure)
+  const { reEncryptAllMedia } = await import('./mediaStorage');
+  await reEncryptAllMedia(newPin, oldPin);
 
   // Re-encrypt stored TOTP 2FA secret with the new active PIN / key
-  try {
-    const { reEncryptTotpSecret } = await import('./totp');
-    await reEncryptTotpSecret(newPin, oldPin);
-  } catch (err) {
-    console.warn('TOTP re-encryption warning:', err);
-  }
+  const { reEncryptTotpSecret } = await import('./totp');
+  await reEncryptTotpSecret(newPin, oldPin);
 }
 
 /**
@@ -768,6 +823,9 @@ export interface PinMeta {
   consecutiveLockouts?: number;
   pinLength?: number;
   isOsCredentialOnly?: boolean;
+  secretMode?: VaultSecretMode;
+  kdfIterations?: number;
+  hwBound?: boolean;
   sessionSalt?: string;
 }
 
@@ -808,6 +866,23 @@ function normalizeSettingsMedicationPresets(settingsObj: UserSettings): UserSett
   return changed ? { ...settingsObj, medicationPresets: normalized } : settingsObj;
 }
 
+interface PrivateSettingsSlice {
+  medicationPresets?: UserSettings['medicationPresets'];
+  symptomPresets?: UserSettings['symptomPresets'];
+  filterPresets?: UserSettings['filterPresets'];
+  localLlm?: UserSettings['localLlm'];
+}
+
+export function scrubPrivateSettingsFromMemory(settingsObj: UserSettings): UserSettings {
+  return {
+    ...settingsObj,
+    medicationPresets: [],
+    symptomPresets: [],
+    filterPresets: [],
+    localLlm: { ...DEFAULT_SETTINGS.localLlm },
+  };
+}
+
 export async function loadUserSettings(): Promise<UserSettings> {
   if (typeof indexedDB === 'undefined') {
     return DEFAULT_SETTINGS;
@@ -842,11 +917,48 @@ export async function loadUserSettings(): Promise<UserSettings> {
   }
 
   const fallbackObj = isRecord(rawSettings) ? rawSettings : {};
+  let parsedBase: UserSettings;
   try {
-    return normalizeSettingsMedicationPresets(UserSettingsSchema.parse(rawSettings));
+    parsedBase = normalizeSettingsMedicationPresets(UserSettingsSchema.parse(rawSettings));
   } catch {
-    return normalizeSettingsMedicationPresets({ ...DEFAULT_SETTINGS, ...fallbackObj });
+    parsedBase = normalizeSettingsMedicationPresets({ ...DEFAULT_SETTINGS, ...fallbackObj });
   }
+
+  // Merge PIN-encrypted private clinical settings ONLY when the vault session is unlocked
+  const pinMetaRaw = await db.get('app_state', 'pin_meta');
+  const isPinActive = Boolean(isRecord(pinMetaRaw) && pinMetaRaw.hash && pinMetaRaw.salt);
+  if (isPinActive) {
+    if (!hasActiveSessionCryptoKey()) {
+      // Never expose medication/symptom presets or LLM API keys while locked
+      return scrubPrivateSettingsFromMemory(parsedBase);
+    }
+    const storedPrivate = await db.get('app_state', 'user_settings_private');
+    if (isEncryptedPackage(storedPrivate)) {
+      try {
+        const privJson = await decryptWithActiveSessionKey(storedPrivate, USER_SETTINGS_PRIVATE_AAD);
+        const privSlice = JSON.parse(privJson) as PrivateSettingsSlice;
+        return normalizeSettingsMedicationPresets({
+          ...parsedBase,
+          medicationPresets: Array.isArray(privSlice.medicationPresets)
+            ? privSlice.medicationPresets
+            : parsedBase.medicationPresets,
+          symptomPresets: Array.isArray(privSlice.symptomPresets)
+            ? privSlice.symptomPresets
+            : parsedBase.symptomPresets,
+          filterPresets: Array.isArray(privSlice.filterPresets)
+            ? privSlice.filterPresets
+            : parsedBase.filterPresets,
+          localLlm: isRecord(privSlice.localLlm)
+            ? ({ ...DEFAULT_LLM_CONFIG, ...privSlice.localLlm } as UserSettings['localLlm'])
+            : parsedBase.localLlm,
+        });
+      } catch {
+        return parsedBase;
+      }
+    }
+  }
+
+  return parsedBase;
 }
 
 export interface StoragePersistenceReport {
@@ -911,7 +1023,39 @@ export async function ensurePersistentStorage(): Promise<StoragePersistenceRepor
 export async function saveUserSettings(settings: UserSettings): Promise<void> {
   const db = await getDB();
   const deviceKey = await getOrCreateDeviceMasterKey();
-  const encrypted = await encryptWithDeviceKey(JSON.stringify(settings), deviceKey);
+  const pinMetaRaw = await db.get('app_state', 'pin_meta');
+  const isPinActive = Boolean(isRecord(pinMetaRaw) && pinMetaRaw.hash && pinMetaRaw.salt);
+
+  if (isPinActive && hasActiveSessionCryptoKey()) {
+    // Store clinical presets & LLM secrets strictly under the PIN-derived session key
+    const privateSlice: PrivateSettingsSlice = {
+      medicationPresets: settings.medicationPresets,
+      symptomPresets: settings.symptomPresets,
+      filterPresets: settings.filterPresets,
+      localLlm: settings.localLlm,
+    };
+    const encryptedPrivate = await encryptWithActiveSessionKey(
+      JSON.stringify(privateSlice),
+      USER_SETTINGS_PRIVATE_AAD
+    );
+    await db.put('app_state', { ...encryptedPrivate, mode: 'pin' }, 'user_settings_private');
+
+    // Keep only non-sensitive UI bootstrap settings under deviceKey
+    const publicBootstrap = scrubPrivateSettingsFromMemory(settings);
+    const encryptedPublic = await encryptWithDeviceKey(
+      JSON.stringify(publicBootstrap),
+      deviceKey,
+      USER_SETTINGS_PUBLIC_AAD
+    );
+    await db.put('app_state', { ...encryptedPublic, mode: 'device' }, 'user_settings');
+    return;
+  }
+
+  const encrypted = await encryptWithDeviceKey(
+    JSON.stringify(settings),
+    deviceKey,
+    USER_SETTINGS_PUBLIC_AAD
+  );
   await db.put('app_state', { ...encrypted, mode: 'device' }, 'user_settings');
 }
 

@@ -8,8 +8,11 @@ import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
+import java.io.File;
+import java.util.Locale;
 
 public class MainActivity extends BridgeActivity {
     private Object screenCaptureCallback;
@@ -23,6 +26,7 @@ public class MainActivity extends BridgeActivity {
             WebView.setWebContentsDebuggingEnabled(false);
         }
         applyScreenSecurity();
+        hardenWebViewSettings();
         applyFontScale();
         enforceDeviceIntegrity();
     }
@@ -69,8 +73,43 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().clearCache(true);
             getBridge().getWebView().clearFormData();
+            getBridge().getWebView().clearHistory();
         }
+        sweepTempCacheImages();
         super.onDestroy();
+    }
+
+    private void sweepTempCacheImages() {
+        try {
+            File cacheDir = getCacheDir();
+            if (cacheDir != null && cacheDir.isDirectory()) {
+                File[] files = cacheDir.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        if (f.isFile()) {
+                            String lower = f.getName().toLowerCase(Locale.US);
+                            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp")) {
+                                //noinspection ResultOfMethodCallIgnored
+                                f.delete();
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hardenWebViewSettings() {
+        if (getBridge() != null && getBridge().getWebView() != null && getBridge().getWebView().getSettings() != null) {
+            WebSettings ws = getBridge().getWebView().getSettings();
+            ws.setGeolocationEnabled(false);
+            ws.setSaveFormData(false);
+            ws.setAllowFileAccessFromFileURLs(false);
+            ws.setAllowUniversalAccessFromFileURLs(false);
+            ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        }
     }
 
     private void enforceDeviceIntegrity() {

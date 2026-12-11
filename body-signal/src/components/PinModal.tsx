@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useContext, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Lock, Delete, X, AlertCircle } from 'lucide-react';
+import { Lock, Delete, X, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { triggerHaptic } from '../utils/native';
 import { SettingsContext } from '../context/SettingsContext';
+import { validateVaultSecret, MAX_PASSPHRASE_LENGTH } from '../utils/pin';
+import { VaultSecretMode } from '../utils/storage';
 
 interface PinModalProps {
   isOpen: boolean;
   mode: 'unlock' | 'set' | 'change';
+  secretMode?: VaultSecretMode;
   onSuccess: (pin: string) => Promise<void> | void;
   onCancel: () => void;
   title?: string;
@@ -23,6 +26,7 @@ interface PinModalProps {
 export const PinModal: React.FC<PinModalProps> = ({
   isOpen,
   mode,
+  secretMode = 'pin6',
   onSuccess,
   onCancel,
   title,
@@ -41,6 +45,9 @@ export const PinModal: React.FC<PinModalProps> = ({
   const [firstPin, setFirstPin] = useState(''); // For set/change confirmation
   const [step, setStep] = useState<'enter' | 'confirm'>('enter');
   const [localError, setLocalError] = useState('');
+  const [showPassphrase, setShowPassphrase] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isPassphraseMode = secretMode === 'passphrase';
   const targetLength = mode === 'unlock' ? Math.max(4, Math.min(16, expectedLength)) : 6;
 
   const handleClose = useCallback(() => {
@@ -48,6 +55,8 @@ export const PinModal: React.FC<PinModalProps> = ({
     setFirstPin('');
     setStep('enter');
     setLocalError('');
+    setShowPassphrase(false);
+    setIsSubmitting(false);
     onCancel();
   }, [onCancel]);
 
@@ -87,7 +96,7 @@ export const PinModal: React.FC<PinModalProps> = ({
   if (!isOpen) return null;
 
   const handleDigit = async (digit: string) => {
-    if (lockoutRemainingMs > 0) return;
+    if (lockoutRemainingMs > 0 || isSubmitting) return;
     if (pin.length >= targetLength) return;
 
     triggerHaptic();
@@ -101,14 +110,39 @@ export const PinModal: React.FC<PinModalProps> = ({
         setPin('');
       } else if (mode === 'set' || mode === 'change') {
         if (step === 'enter') {
+          const check = validateVaultSecret(nextPin, 'pin6');
+          if (!check.valid) {
+            setLocalError(
+              isEn
+                ? check.reasonEn || 'Please choose a stronger 6-digit PIN.'
+                : check.reasonKo || '추측하기 어려운 6자리 PIN을 입력해 주세요.'
+            );
+            setPin('');
+            return;
+          }
           setFirstPin(nextPin);
           setPin('');
           setStep('confirm');
         } else {
           // Confirm step
           if (nextPin === firstPin) {
-            await onSuccess(nextPin);
-            handleClose();
+            setIsSubmitting(true);
+            try {
+              await onSuccess(nextPin);
+              handleClose();
+            } catch (err) {
+              setLocalError(
+                err instanceof Error
+                  ? err.message
+                  : isEn
+                  ? 'Failed to update PIN.'
+                  : 'PIN 설정에 실패했습니다.'
+              );
+              setPin('');
+              setFirstPin('');
+              setStep('enter');
+              setIsSubmitting(false);
+            }
           } else {
             setLocalError(
               isEn ? 'PINs do not match. Please try again.' : 'PIN이 일치하지 않습니다. 다시 설정해 주세요.'
@@ -118,6 +152,63 @@ export const PinModal: React.FC<PinModalProps> = ({
             setStep('enter');
           }
         }
+      }
+    }
+  };
+
+  const handlePassphraseSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (lockoutRemainingMs > 0 || isSubmitting) return;
+    triggerHaptic();
+    const value = pin;
+    if (mode === 'unlock') {
+      if (!value) return;
+      onSuccess(value);
+      setPin('');
+      return;
+    }
+    if (step === 'enter') {
+      const check = validateVaultSecret(value, 'passphrase');
+      if (!check.valid) {
+        setLocalError(
+          isEn
+            ? check.reasonEn || 'Invalid passphrase.'
+            : check.reasonKo || '유효하지 않은 암호문입니다.'
+        );
+        return;
+      }
+      setFirstPin(value);
+      setPin('');
+      setLocalError('');
+      setStep('confirm');
+    } else {
+      if (value !== firstPin) {
+        setLocalError(
+          isEn
+            ? 'Passphrases do not match. Please try again.'
+            : '암호문이 일치하지 않습니다. 처음부터 다시 입력해 주세요.'
+        );
+        setPin('');
+        setFirstPin('');
+        setStep('enter');
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        await onSuccess(value);
+        handleClose();
+      } catch (err) {
+        setLocalError(
+          err instanceof Error
+            ? err.message
+            : isEn
+            ? 'Failed to update passphrase.'
+            : '암호문 설정에 실패했습니다.'
+        );
+        setPin('');
+        setFirstPin('');
+        setStep('enter');
+        setIsSubmitting(false);
       }
     }
   };
@@ -187,87 +278,162 @@ export const PinModal: React.FC<PinModalProps> = ({
         <p className="mt-1 text-fluid-meta text-slate-300">{displaySubtitle}</p>
       </div>
 
-      {/* Dots Indicator */}
-      {targetLength <= 8 ? (
-        <div className="mb-4 flex gap-3.5 sm:gap-4 justify-center">
-          {Array.from({ length: targetLength }, (_, i) => (
-            <div
-              key={i}
-              className={`h-4 w-4 sm:h-5 sm:w-5 rounded-full transition-all duration-200 ${
-                errorText
-                  ? 'scale-110 bg-rose-500 border-2 border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.9)]'
-                  : pin.length > i
-                  ? 'scale-110 bg-emerald-400 border-2 border-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.9)]'
-                  : 'border-2 border-slate-700 bg-slate-900/80'
-              }`}
+      {/* Dots Indicator or Passphrase Input */}
+      {isPassphraseMode ? (
+        <form onSubmit={handlePassphraseSubmit} className="w-full max-w-xs space-y-4">
+          <div className="relative">
+            <input
+              type={showPassphrase ? 'text' : 'password'}
+              autoFocus
+              autoComplete={mode === 'unlock' ? 'current-password' : 'new-password'}
+              maxLength={MAX_PASSPHRASE_LENGTH}
+              value={pin}
+              disabled={lockoutRemainingMs > 0 || isSubmitting}
+              onChange={(e) => {
+                setPin(e.target.value);
+                setLocalError('');
+              }}
+              placeholder={
+                mode === 'unlock'
+                  ? isEn
+                    ? 'Enter vault passphrase'
+                    : '장문 암호문 입력'
+                  : step === 'enter'
+                  ? isEn
+                    ? '8-64 chars (letters + digits/symbols)'
+                    : '8~64자 (영문+숫자/기호 2종 이상)'
+                  : isEn
+                  ? 'Re-enter passphrase to confirm'
+                  : '암호문 한 번 더 입력'
+              }
+              className="w-full rounded-2xl lock-key-glass px-4 py-3.5 pr-11 text-sm font-semibold text-white placeholder:text-slate-400 focus:border-[var(--accent)] focus:outline-none"
             />
-          ))}
-        </div>
-      ) : (
-        <div className="mb-4 text-center">
-          <div className="rounded-xl border border-slate-800 bg-slate-900 px-4 py-2 font-mono text-base tracking-widest text-emerald-400">
-            {pin.length > 0
-              ? '•'.repeat(pin.length)
-              : isEn
-              ? `Enter ${targetLength}-digit PIN`
-              : `${targetLength}자리 PIN 입력`}
+            <button
+              type="button"
+              onClick={() => setShowPassphrase((v) => !v)}
+              aria-label={showPassphrase ? (isEn ? 'Hide passphrase' : '암호 숨기기') : isEn ? 'Show passphrase' : '암호 보기'}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+            >
+              {showPassphrase ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
           </div>
-          <span className="mt-1 block text-[11px] font-mono text-slate-400">
-            {isEn ? `${pin.length} / ${targetLength} digits` : `${pin.length} / ${targetLength}자리`}
-          </span>
-        </div>
-      )}
 
-      {/* Error Message */}
-      <div className="mb-8 flex h-6 items-center justify-center text-xs font-bold text-rose-400">
-        {errorText && (
-          <div className="flex items-center gap-1.5 animate-in fade-in">
-            <AlertCircle size={14} />
-            {errorText}
+          <div className="flex min-h-[1.5rem] items-center justify-center text-xs font-bold text-rose-400 text-center">
+            {errorText && (
+              <div className="flex items-center gap-1.5 animate-in fade-in">
+                <AlertCircle size={14} className="shrink-0" />
+                <span>{errorText}</span>
+              </div>
+            )}
           </div>
-        )}
-      </div>
 
-      {/* Mobile Number Keypad */}
-      <div
-        role="group"
-        aria-label={isEn ? 'PIN Keypad' : 'PIN 입력 키패드'}
-        className="grid grid-cols-3 gap-y-3.5 gap-x-5 w-full max-w-[310px] sm:max-w-[330px] place-items-center text-white mb-6"
-      >
-        {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
           <button
-            key={num}
-            type="button"
-            aria-label={isEn ? `Digit ${num}` : `숫자 ${num}`}
-            disabled={lockoutRemainingMs > 0}
-            onClick={() => handleDigit(num)}
-            className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-[clamp(1.4rem,5.5vw,1.875rem)] font-bold text-slate-100 transition-all duration-150 active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-30 disabled:pointer-events-none"
+            type="submit"
+            disabled={lockoutRemainingMs > 0 || isSubmitting || !pin}
+            className="ui-btn-primary w-full min-h-[3rem] rounded-2xl text-sm disabled:opacity-40"
           >
-            {num}
+            {isSubmitting
+              ? isEn
+                ? 'Encrypting vault...'
+                : '금고 재암호화 중...'
+              : mode === 'unlock'
+              ? isEn
+                ? 'Verify Passphrase'
+                : '암호문 확인'
+              : step === 'enter'
+              ? isEn
+                ? 'Next: Confirm Passphrase'
+                : '다음: 암호문 확인'
+              : isEn
+              ? 'Save Passphrase & Re-Encrypt'
+              : '암호문 저장 및 재암호화'}
           </button>
-        ))}
+        </form>
+      ) : (
+        <>
+          {targetLength <= 8 ? (
+            <div className="mb-4 flex gap-3.5 sm:gap-4 justify-center">
+              {Array.from({ length: targetLength }, (_, i) => (
+                <div
+                  key={i}
+                  className={`h-4 w-4 sm:h-5 sm:w-5 rounded-full transition-all duration-200 ${
+                    errorText
+                      ? 'scale-110 bg-rose-500 border-2 border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.9)]'
+                      : pin.length > i
+                      ? 'scale-110 bg-emerald-400 border-2 border-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.9)]'
+                      : 'border-2 border-slate-700 bg-slate-900/80'
+                  }`}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="mb-4 text-center">
+              <div className="rounded-xl border border-slate-800 bg-slate-900 px-4 py-2 font-mono text-base tracking-widest text-emerald-400">
+                {pin.length > 0
+                  ? '•'.repeat(pin.length)
+                  : isEn
+                  ? `Enter ${targetLength}-digit PIN`
+                  : `${targetLength}자리 PIN 입력`}
+              </div>
+              <span className="mt-1 block text-[11px] font-mono text-slate-400">
+                {isEn ? `${pin.length} / ${targetLength} digits` : `${pin.length} / ${targetLength}자리`}
+              </span>
+            </div>
+          )}
 
-        <div className="h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)]" />
+          {/* Error Message */}
+          <div className="mb-8 flex min-h-[1.5rem] items-center justify-center text-xs font-bold text-rose-400 text-center px-3">
+            {errorText && (
+              <div className="flex items-center gap-1.5 animate-in fade-in">
+                <AlertCircle size={14} className="shrink-0" />
+                <span>{errorText}</span>
+              </div>
+            )}
+          </div>
 
-        <button
-          type="button"
-          aria-label={isEn ? 'Digit 0' : '숫자 0'}
-          disabled={lockoutRemainingMs > 0}
-          onClick={() => handleDigit('0')}
-          className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-[clamp(1.4rem,5.5vw,1.875rem)] font-bold text-slate-100 transition-all duration-150 active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-30 disabled:pointer-events-none"
-        >
-          0
-        </button>
+          {/* Mobile Number Keypad */}
+          <div
+            role="group"
+            aria-label={isEn ? 'PIN Keypad' : 'PIN 입력 키패드'}
+            className="grid grid-cols-3 gap-y-3.5 gap-x-5 w-full max-w-[310px] sm:max-w-[330px] place-items-center text-white mb-6"
+          >
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
+              <button
+                key={num}
+                type="button"
+                aria-label={isEn ? `Digit ${num}` : `숫자 ${num}`}
+                disabled={lockoutRemainingMs > 0 || isSubmitting}
+                onClick={() => handleDigit(num)}
+                className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-[clamp(1.4rem,5.5vw,1.875rem)] font-bold text-slate-100 transition-all duration-150 active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-30 disabled:pointer-events-none"
+              >
+                {num}
+              </button>
+            ))}
 
-        <button
-          type="button"
-          aria-label={isEn ? 'Backspace' : '한 글자 지우기'}
-          onClick={handleDelete}
-          className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-slate-300 transition-all duration-150 hover:text-white active:scale-90 active:text-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-        >
-          <Delete size={26} />
-        </button>
-      </div>
+            <div className="h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)]" />
+
+            <button
+              type="button"
+              aria-label={isEn ? 'Digit 0' : '숫자 0'}
+              disabled={lockoutRemainingMs > 0 || isSubmitting}
+              onClick={() => handleDigit('0')}
+              className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-[clamp(1.4rem,5.5vw,1.875rem)] font-bold text-slate-100 transition-all duration-150 active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-30 disabled:pointer-events-none"
+            >
+              0
+            </button>
+
+            <button
+              type="button"
+              aria-label={isEn ? 'Backspace' : '한 글자 지우기'}
+              disabled={isSubmitting}
+              onClick={handleDelete}
+              className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-slate-300 transition-all duration-150 hover:text-white active:scale-90 active:text-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            >
+              <Delete size={26} />
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 
