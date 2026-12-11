@@ -53,6 +53,8 @@ async function completeOnboardingIfNeeded(page) {
   // 1a. First-launch Welcome (Step 1 of 2)
   const welcomeNext = page.locator('[data-testid="first-launch-next"]');
   if (await welcomeNext.isVisible().catch(() => false)) {
+    await page.screenshot({ path: path.join(OUT_DIR, '00-onboarding-welcome.png') });
+    await checkNoHorizontalOverflow(page, 'Onboarding Welcome');
     await welcomeNext.click();
     await page.waitForTimeout(400);
   }
@@ -62,6 +64,8 @@ async function completeOnboardingIfNeeded(page) {
     'button:has-text("동의하고 Bignal 시작하기"), button:has-text("Agree and Start Bignal")'
   ).first();
   if (await disclaimerBtn.isVisible().catch(() => false)) {
+    await page.screenshot({ path: path.join(OUT_DIR, '00b-onboarding-terms.png') });
+    await checkNoHorizontalOverflow(page, 'Onboarding Terms');
     const checkboxes = page.locator('input[type="checkbox"]');
     const count = await checkboxes.count();
     for (let i = 0; i < count; i++) {
@@ -76,13 +80,21 @@ async function completeOnboardingIfNeeded(page) {
     await page.waitForTimeout(500);
   }
 
-  // 2. Mandatory initial 6-digit PIN setup (enter + confirm)
+  // 2. Mandatory initial 6-digit PIN setup (verify weak PIN rejected, then set strong PIN 258049)
   const pinDialog = page.locator('[role="dialog"][aria-labelledby="pin-modal-title"]');
   if (await pinDialog.isVisible().catch(() => false)) {
     await enterPinDigits(page, '123456');
+    await page.waitForTimeout(300);
+    const weakRejected = await page
+      .getByText(/추측하기 쉬운 PIN|Easily guessed PINs/i)
+      .isVisible()
+      .catch(() => false);
+    record('Onboarding weak PIN 123456 rejected', weakRejected);
+
+    await enterPinDigits(page, '258049');
     await page.waitForTimeout(350);
-    await enterPinDigits(page, '123456');
-    await page.waitForTimeout(700);
+    await enterPinDigits(page, '258049');
+    await page.waitForTimeout(1500);
   }
 
   // 3. Biometric onboarding prompt (if shown)
@@ -126,9 +138,11 @@ async function main() {
 
     // 1. Seed DEV dummy data if button exists
     const seedBtn = page.locator('button:has-text("더미 넣기"), button:has-text("Seed Dummy")').first();
-    if (await seedBtn.isVisible().catch(() => false)) {
+    const seedReady = await seedBtn.waitFor({ state: 'visible', timeout: 4000 }).then(() => true).catch(() => false);
+    if (seedReady) {
       await seedBtn.click();
-      await page.waitForTimeout(900);
+      await page.getByText(/요추 염좌|Lumbar/i).first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(350);
       record('DEV dummy data seeding', true, 'Seeded realistic test dataset');
     } else {
       record('DEV dummy data seeding', false, 'DevSeedBar button not found');
@@ -149,8 +163,8 @@ async function main() {
       `initialStage=${initialStage}, readyStage=${readyStage}, animated=${animatedAttr}`
     );
 
-    // Unlock with PIN 123456
-    await enterPinDigits(page, '123456');
+    // Unlock with PIN 258049
+    await enterPinDigits(page, '258049');
     await page.locator('nav').first().waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForTimeout(500);
 
@@ -251,7 +265,7 @@ async function main() {
     const disabledAnimAttr = await lockScreen.getAttribute('data-animated-entry');
     const disabledStage = await lockScreen.getAttribute('data-morph-stage');
     record('Lock animation disabled respected on reload', disabledAnimAttr === 'false' && disabledStage === 'ready', `animated=${disabledAnimAttr}, stage=${disabledStage}`);
-    await enterPinDigits(page, '123456');
+    await enterPinDigits(page, '258049');
     await page.locator('nav').first().waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForTimeout(450);
 
