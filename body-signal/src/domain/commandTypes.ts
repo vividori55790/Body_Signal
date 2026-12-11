@@ -140,6 +140,21 @@ export interface ArchiveConditionCommandInput {
   endedAt?: string;
 }
 
+export interface MergeConditionCommandInput {
+  sourceConditionId: string;
+  targetConditionId: string;
+}
+
+export interface MergeConditionCommandData {
+  nextState: HealthDomainState;
+  sourceCondition: Condition;
+  targetCondition: Condition;
+  movedLogCount: number;
+  movedDiagnosticCount: number;
+  movedDiaryCount: number;
+  migratedMedicationCount: number;
+}
+
 export interface UpdateLogCommandInput {
   id: string;
   updates: Partial<PainLog>;

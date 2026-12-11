@@ -43,8 +43,8 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
       ? '-'
       : metrics.overallPainDelta < 0
       ? isEn
-        ? `${metrics.overallPainDelta} pts (${metrics.overallImprovementPct}% better)`
-        : `${metrics.overallPainDelta}점 (${metrics.overallImprovementPct}% 개선)`
+        ? `${metrics.overallPainDelta} pts (${metrics.overallImprovementPct}% lower)`
+        : `${metrics.overallPainDelta}점 (${metrics.overallImprovementPct}% 하락)`
       : metrics.overallPainDelta > 0
       ? isEn
         ? `+${metrics.overallPainDelta} pts`
@@ -64,7 +64,9 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
       {!embedded && (
         <header className="flex items-center gap-2">
           <BarChart3 size={20} className="text-teal-600 dark:text-teal-400" />
-          <h1 className="text-xl font-bold">{isEn ? 'Usage & Treatment Stats' : '앱 사용 · 치료 통계'}</h1>
+          <h1 className="text-xl font-bold">
+            {isEn ? 'Usage & Self-Log Stats' : '앱 사용 · 기록·경과 통계'}
+          </h1>
         </header>
       )}
 
@@ -79,8 +81,8 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
             </p>
             <p className="text-[11px] text-amber-700 dark:text-amber-400">
               {isEn
-                ? 'Group logs under a condition for accurate improvement rates'
-                : '질병으로 분류하면 치료 경과와 개선율이 더 정확하게 계산됩니다'}
+                ? 'Group logs under a condition for clearer per-condition self-log trends'
+                : '질병으로 분류하면 자가 기록 추이가 더 정확하게 집계됩니다'}
             </p>
           </div>
           <button
@@ -96,12 +98,12 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
         </div>
       )}
 
-      {/* 1. Quantitative Treatment Outcomes */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-3">
+      {/* 1. Quantitative Self-Log Trend Overview */}
+      <section className="rounded-2xl surface-card-default p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <CheckCircle2 size={14} className="text-emerald-600" />{' '}
-            {isEn ? 'Treatment & Pain Outcomes' : '질병 치료 · 통증 개선 지표'}
+            <CheckCircle2 size={14} className="text-semantic-accent" />{' '}
+            {isEn ? 'Self-Log & Trend Summary' : '기록·경과 요약 지표'}
           </h2>
           <span className="text-[10px] font-bold text-slate-400">
             {isEn ? `${metrics.totalConditions} conditions` : `전체 질병 ${metrics.totalConditions}개`}
@@ -111,7 +113,7 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
         <div className="grid grid-cols-3 gap-2">
           <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 p-3 text-center">
             <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 block">
-              {isEn ? 'Resolved' : '치료 종료'}
+              {isEn ? 'Archived' : '기록 종료(보관)'}
             </span>
             <strong className="mt-0.5 block text-xl font-black text-emerald-700 dark:text-emerald-300">
               {metrics.archivedConditionsCount}
@@ -121,7 +123,7 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
 
           <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-800 p-3 text-center">
             <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">
-              {isEn ? 'Improved' : '개선된 질병'}
+              {isEn ? 'Lowered Trend' : '점수 하락 추이'}
             </span>
             <strong className="mt-0.5 block text-xl font-black text-slate-800 dark:text-slate-100">
               {metrics.improvedConditionsCount}
@@ -217,7 +219,7 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
             <FileCheck2 size={18} className="text-indigo-500 shrink-0" />
             <div>
               <span className="text-[10px] text-slate-400 font-bold block">
-                {isEn ? 'Vault Docs · Med Checks' : '보관 진단서 · 약효 평가'}
+                {isEn ? 'Vault Docs · Post-Med Logs' : '보관 진단서 · 복약 후 기록'}
               </span>
               <strong className="text-sm font-black">
                 {isEn
@@ -232,7 +234,7 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
           <div className="rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-900/50 px-3.5 py-2.5 flex items-center justify-between text-xs">
             <span className="font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
               <Pill size={14} className="text-blue-500" />{' '}
-              {isEn ? 'Mean Post-Med Pain Relief' : '복약 후 평균 통증 완화폭'}
+              {isEn ? 'Mean Post-Med Score Change' : '복약 후 평균 점수 변화'}
             </span>
             <strong className="text-blue-700 dark:text-blue-300 font-black">
               {metrics.avgMedReliefDelta > 0
@@ -251,7 +253,7 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
       {metrics.conditionOutcomes.length > 0 && (
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-2.5">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-            {isEn ? 'Per-Condition Trend (First → Latest)' : '질병별 통증 변화 (최초 → 최근)'}
+            {isEn ? 'Per-Condition Self-Log Trend (First → Latest)' : '질병별 자가 기록 추이 (최초 → 최근)'}
           </h2>
           <div className="space-y-2">
             {metrics.conditionOutcomes.map((item) => {
@@ -272,7 +274,7 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
                     <span className="font-bold truncate">{item.label}</span>
                     {item.isArchived && (
                       <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[9px] font-bold">
-                        {isEn ? 'Resolved' : '치료 종료'}
+                        {isEn ? 'Archived' : '기록 종료(보관)'}
                       </span>
                     )}
                   </div>
@@ -300,8 +302,8 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
                   >
                     {item.delta < 0
                       ? isEn
-                        ? `${item.delta} improved`
-                        : `${item.delta}점 개선`
+                        ? `${item.delta} pts`
+                        : `${item.delta}점 하락`
                       : item.delta > 0
                       ? isEn
                         ? `+${item.delta} pts`

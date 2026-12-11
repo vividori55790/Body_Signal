@@ -43,6 +43,7 @@ import {
   createEntryCommand,
   deleteDiagnosticRecordCommand,
   deleteLogCommand,
+  mergeConditionCommand,
   saveDiaryEntryCommand,
   updateConditionCommand,
   updateDiagnosticRecordCommand,
@@ -70,6 +71,7 @@ interface HealthContextValue {
   ) => Promise<string | null>;
   updateCondition: (id: string, updates: Partial<Condition>) => Promise<boolean>;
   archiveCondition: (id: string, isArchived: boolean) => Promise<boolean>;
+  mergeCondition: (sourceConditionId: string, targetConditionId: string) => Promise<boolean>;
   updateLog: (id: string, updates: Partial<PainLog>, reason?: RevisionReason) => Promise<boolean>;
   deleteLog: (id: string) => Promise<boolean>;
   verifyLogIntegrity: (log: PainLog) => Promise<boolean>;
@@ -276,6 +278,29 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const archiveCondition = async (id: string, isArchived: boolean): Promise<boolean> => {
     const result = archiveConditionCommand(getDomainState(), { id, isArchived });
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      return false;
+    }
+    const { nextState } = result.data;
+    await persist(
+      nextState.conditions,
+      nextState.logs,
+      nextState.diaryEntries,
+      nextState.diagnosticRecords
+    );
+    commitDomainState(nextState);
+    return true;
+  };
+
+  const mergeCondition = async (
+    sourceConditionId: string,
+    targetConditionId: string
+  ): Promise<boolean> => {
+    const result = await mergeConditionCommand(getDomainState(), {
+      sourceConditionId,
+      targetConditionId,
+    });
     if (!result.ok) {
       toast?.showToast(result.message, { variant: 'error' });
       return false;
@@ -902,6 +927,7 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         assignLogsToCondition,
         updateCondition,
         archiveCondition,
+        mergeCondition,
         updateLog,
         deleteLog,
         verifyLogIntegrity: verifyRecordSignature,

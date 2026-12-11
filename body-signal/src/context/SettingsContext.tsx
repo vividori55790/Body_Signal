@@ -12,6 +12,7 @@ import {
   deactivateConditionMedications,
   deductMedicationStock,
   getMedicationConditionIds,
+  migrateConditionMedicationLinks,
   normalizeMedicationConditionLinks,
   normalizeMedicationNameDosage,
   refillMedicationStock,
@@ -61,6 +62,7 @@ interface SettingsContextValue {
     endedAt?: string,
     otherActiveConditionIds?: string[]
   ) => Promise<void>;
+  migrateMedicationCondition: (sourceConditionId: string, targetConditionId: string) => Promise<void>;
   addSymptomPreset: (name: string) => Promise<void>;
   removeSymptomPreset: (name: string) => Promise<void>;
   addFilterPreset: (preset: Omit<FilterPreset, 'id' | 'createdAt'> & { id?: string }) => Promise<FilterPreset>;
@@ -396,6 +398,20 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
+  const migrateMedicationCondition = async (
+    sourceConditionId: string,
+    targetConditionId: string
+  ) => {
+    await updateAndSave((prev) => ({
+      ...prev,
+      medicationPresets: migrateConditionMedicationLinks(
+        prev.medicationPresets,
+        sourceConditionId,
+        targetConditionId
+      ),
+    }));
+  };
+
   const addSymptomPreset = async (name: string) => {
     if (!name.trim()) return;
     await updateAndSave((prev) => ({
@@ -486,6 +502,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         removeMedicationPreset,
         adjustMedicationStock,
         deactivateMedicationsForCondition,
+        migrateMedicationCondition,
         addSymptomPreset,
         removeSymptomPreset,
         addFilterPreset,
