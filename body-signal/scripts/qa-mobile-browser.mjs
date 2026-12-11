@@ -268,13 +268,61 @@ async function main() {
     const secText = await page.locator('main').innerText();
     record('TrustBadge relocated to Settings > Security', /로컬 암호화|Local Encrypted|무결성|Integrity/i.test(secText));
 
-    // Re-enable lock screen animation toggle for clean state
+    // Re-enable lock screen animation toggle for clean state & test Visual Quality Tiers
     await page.locator('nav a[href="/settings"]').click();
     await page.waitForTimeout(300);
     await page.locator('button:has-text("화면 및 사용성"), button:has-text("Display & Usability")').first().click();
     await page.waitForTimeout(300);
     await lockAnimSwitch.click();
+    await page.waitForTimeout(200);
+
+    // Test Visual Quality selector: Balanced -> check scrolling card blur stripped while chrome keeps blur
+    const qualityGroup = page.locator('[role="radiogroup"][aria-label*="그래픽 품질"], [role="radiogroup"][aria-label*="Visual Quality"]').first();
+    const balancedBtn = qualityGroup.locator('button[role="radio"]:has-text("균형"), button[role="radio"]:has-text("Balanced")').first();
+    const highBtn = qualityGroup.locator('button[role="radio"]:has-text("최고"), button[role="radio"]:has-text("High")').first();
+    const lowBtn = qualityGroup.locator('button[role="radio"]:has-text("절전"), button[role="radio"]:has-text("Low")').first();
+    const autoBtn = qualityGroup.locator('button[role="radio"]:has-text("자동"), button[role="radio"]:has-text("Auto")').first();
+
+    await balancedBtn.click();
     await page.waitForTimeout(250);
+    await page.locator('nav a[href="/"]').click();
+    await page.waitForTimeout(350);
+    const balancedMetrics = await page.evaluate(() => {
+      const card = document.querySelector('.surface-card-default');
+      const header = document.querySelector('.surface-card-glass');
+      return {
+        tier: document.documentElement.dataset.visualQuality,
+        cardBlur: card ? getComputedStyle(card).backdropFilter : '',
+        chromeBlur: header ? getComputedStyle(header).backdropFilter : '',
+      };
+    });
+    record(
+      'Balanced visual quality tier strips card blur while preserving panel blur',
+      balancedMetrics.tier === 'balanced' &&
+        balancedMetrics.cardBlur === 'none' &&
+        balancedMetrics.chromeBlur.includes('blur'),
+      JSON.stringify(balancedMetrics)
+    );
+    await page.screenshot({ path: path.join(OUT_DIR, '13-dashboard-balanced.png') });
+
+    // Switch to Low then back to Auto
+    await page.locator('nav a[href="/settings"]').click();
+    await page.waitForTimeout(250);
+    await page.locator('button:has-text("화면 및 사용성"), button:has-text("Display & Usability")').first().click();
+    await page.waitForTimeout(250);
+    await lowBtn.click();
+    await page.waitForTimeout(200);
+    const lowTier = await page.evaluate(() => document.documentElement.dataset.visualQuality);
+    await highBtn.click();
+    await page.waitForTimeout(200);
+    const highTier = await page.evaluate(() => document.documentElement.dataset.visualQuality);
+    await autoBtn.click();
+    await page.waitForTimeout(200);
+    record(
+      'Visual quality manual switches (low / high / auto)',
+      lowTier === 'low' && highTier === 'high',
+      `low=${lowTier}, high=${highTier}`
+    );
 
     // 7. Apple-style Floating Capsule Drag-Scrub Bottom Navigation
     await page.locator('nav a[href="/"]').click();

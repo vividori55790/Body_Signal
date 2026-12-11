@@ -40,7 +40,7 @@ import { PinModal } from '../components/PinModal';
 import DisclaimerModal from '../components/DisclaimerModal';
 import TrustBadge from '../components/TrustBadge';
 import { useAuthorizedDelete } from '../components/DeleteAuthModal';
-import { ThemeAccentId } from '../types/health';
+import { ThemeAccentId, VisualQualityPreference } from '../types/health';
 import { PageShell, SurfaceCard } from '../components/ui';
 import { triggerHaptic } from '../utils/native';
 import { formatMedicationPreset } from '../utils/medication';
@@ -85,10 +85,12 @@ export const SettingsPage: React.FC = () => {
   const {
     settings,
     resolvedLanguage,
+    resolvedVisualQuality,
     t,
     setLanguage,
     setTheme,
     setThemeAccent,
+    setVisualQuality,
     setHaptics,
     setLockScreenAnimation,
     setQuickSos,
@@ -753,6 +755,75 @@ export const SettingsPage: React.FC = () => {
                 )}
               </span>
             </SurfaceCard>
+          </div>
+
+          {/* Visual Quality & Adaptive Morphism Tier */}
+          <div className="p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <Sliders size={18} className="text-semantic-accent shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-fluid-body block">
+                    {isEn ? 'Visual Quality & Morphism' : '그래픽 품질 · 모피즘'}
+                  </span>
+                  <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
+                    {isEn
+                      ? 'Auto-tunes glass blur & ambient motion for your device GPU'
+                      : '기기 성능에 맞춰 글래스 블러와 배경 광원 부하를 자동 조절합니다'}
+                  </span>
+                </div>
+              </div>
+              <span
+                data-testid="resolved-visual-quality-badge"
+                className="ui-badge bg-semantic-accent-soft shrink-0"
+              >
+                {isEn
+                  ? `Active: ${
+                      resolvedVisualQuality === 'high'
+                        ? 'High'
+                        : resolvedVisualQuality === 'balanced'
+                        ? 'Balanced'
+                        : 'Power Saver'
+                    }`
+                  : `적용: ${
+                      resolvedVisualQuality === 'high'
+                        ? '최고'
+                        : resolvedVisualQuality === 'balanced'
+                        ? '균형'
+                        : '절전'
+                    }`}
+              </span>
+            </div>
+            <div
+              className="ui-segmented auto-grid-4"
+              role="radiogroup"
+              aria-label={isEn ? 'Visual Quality & Morphism' : '그래픽 품질 · 모피즘'}
+            >
+              {(
+                [
+                  { id: 'auto', ko: '자동', en: 'Auto' },
+                  { id: 'high', ko: '최고', en: 'High' },
+                  { id: 'balanced', ko: '균형', en: 'Balanced' },
+                  { id: 'low', ko: '절전', en: 'Low' },
+                ] as const
+              ).map((opt) => {
+                const active = (settings.visualQuality || 'auto') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setVisualQuality(opt.id as VisualQualityPreference)}
+                    className={`ui-segmented-btn min-h-[2rem] ${
+                      active ? 'ui-segmented-btn-active' : ''
+                    }`}
+                  >
+                    {isEn ? opt.en : opt.ko}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Lock Screen Entry Morphism Animation Toggle */}

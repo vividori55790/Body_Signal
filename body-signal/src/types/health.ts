@@ -364,6 +364,11 @@ export type LocalLlmConfig = z.infer<typeof LocalLlmConfigSchema>;
 export const LogoVariantSchema = z.enum(['cube-3d', 'cube-2d']).catch('cube-3d');
 export type LogoVariant = z.infer<typeof LogoVariantSchema>;
 
+export const VisualQualityPreferenceSchema = z
+  .enum(['auto', 'high', 'balanced', 'low'])
+  .catch('auto');
+export type VisualQualityPreference = z.infer<typeof VisualQualityPreferenceSchema>;
+
 // Single Source of Truth (SSOT) defaults
 export const DEFAULT_LOCAL_LLM_CONFIG: LocalLlmConfig = {
   enabled: false,
@@ -400,6 +405,7 @@ export const UserSettingsSchema = z.object({
   logoVariant: LogoVariantSchema.default('cube-3d'),
   hapticsEnabled: z.boolean().default(true),
   lockScreenAnimationEnabled: z.boolean().default(true),
+  visualQuality: VisualQualityPreferenceSchema.default('auto'),
   reminderEnabled: z.boolean().default(false), // Deferred to v4.0.0 UI (disabled under Zero Dead-Control Gate)
   reminderTime: z.string().default('21:00'), // HH:mm
   pinEnabled: z.boolean().default(false),
@@ -419,11 +425,12 @@ export const UserSettingsSchema = z.object({
 
 export type UserSettings = Omit<
   z.infer<typeof UserSettingsSchema>,
-  'medicationPresets' | 'filterPresets' | 'lockScreenAnimationEnabled'
+  'medicationPresets' | 'filterPresets' | 'lockScreenAnimationEnabled' | 'visualQuality'
 > & {
   medicationPresets: MedicationPreset[];
   filterPresets?: FilterPreset[];
   lockScreenAnimationEnabled?: boolean;
+  visualQuality?: VisualQualityPreference;
 };
 
 export const DEFAULT_USER_SETTINGS: UserSettings = UserSettingsSchema.parse({});
