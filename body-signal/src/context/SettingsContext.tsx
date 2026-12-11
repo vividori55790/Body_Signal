@@ -39,6 +39,7 @@ interface SettingsContextValue {
   setThemeAccent: (accent: ThemeAccentId) => Promise<void>;
   setLogoVariant: (variant: LogoVariant) => Promise<void>;
   setHaptics: (enabled: boolean) => Promise<void>;
+  setLockScreenAnimation: (enabled: boolean) => Promise<void>;
   setQuickSos: (enabled: boolean) => Promise<void>;
   setShowDiagnosticsTab: (enabled: boolean) => Promise<void>;
   setDefaultQuickLoggerOpen: (enabled: boolean) => Promise<void>;
@@ -111,6 +112,14 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSettings(loaded);
         applyTheme(loaded.theme, loaded.themeAccent);
         setHapticsEnabled(loaded.hapticsEnabled);
+        try {
+          window.localStorage?.setItem(
+            'bignal_ui_lock_anim',
+            loaded.lockScreenAnimationEnabled === false ? '0' : '1'
+          );
+        } catch {
+          // Ignore storage unavailability in restricted WebViews
+        }
       })
       .finally(() => {
         setIsSettingsLoaded(true);
@@ -224,6 +233,15 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const setHaptics = async (hapticsEnabled: boolean) => {
     setHapticsEnabled(hapticsEnabled);
     await updateAndSave((prev) => ({ ...prev, hapticsEnabled }));
+  };
+
+  const setLockScreenAnimation = async (lockScreenAnimationEnabled: boolean) => {
+    try {
+      window.localStorage?.setItem('bignal_ui_lock_anim', lockScreenAnimationEnabled ? '1' : '0');
+    } catch {
+      // Ignore storage unavailability
+    }
+    await updateAndSave((prev) => ({ ...prev, lockScreenAnimationEnabled }));
   };
 
   const setQuickSos = async (quickSosEnabled: boolean) => {
@@ -490,6 +508,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setThemeAccent,
         setLogoVariant,
         setHaptics,
+        setLockScreenAnimation,
         setQuickSos,
         setShowDiagnosticsTab,
         setDefaultQuickLoggerOpen,

@@ -34,6 +34,7 @@ import CalendarPage from './CalendarPage';
 import DiagnosticsPage from './DiagnosticsPage';
 import StatsPage from './StatsPage';
 import { useAuthorizedDelete } from '../components/DeleteAuthModal';
+import { EmptyState, PageShell, SurfaceCard } from '../components/ui';
 // import ClinicalBriefingPage from './ClinicalBriefing'; // 일시 주석 처리
 
 interface HistoryItemProps {
@@ -118,17 +119,18 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
   const hasRedFlags = Boolean(log.redFlags && log.redFlags.length > 0);
 
   return (
-    <div
-      className={`rounded-2xl border bg-white dark:bg-slate-900 shadow-sm overflow-hidden transition-all ${
-        selectable && selected
-          ? 'border-teal-500 ring-2 ring-teal-500/20 dark:border-teal-400'
-          : 'border-slate-200 dark:border-slate-800'
+    <SurfaceCard
+      variant="default"
+      padding="none"
+      accentBorder={Boolean(selectable && selected)}
+      className={`overflow-hidden transition-all ${
+        selectable && selected ? 'ring-2 ring-[var(--accent-ring)]' : ''
       }`}
     >
-      <div className={`flex justify-between items-stretch ${expanded ? 'bg-slate-50 dark:bg-slate-800/40' : ''}`}>
+      <div className={`flex justify-between items-stretch ${expanded ? 'bg-slate-50/70 dark:bg-slate-800/40' : ''}`}>
         <div
           onClick={handlePrimaryRowClick}
-          className="flex-1 min-w-0 p-3.5 flex items-start gap-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+          className="flex-1 min-w-0 p-3.5 flex items-start gap-3 cursor-pointer hover:bg-slate-50/60 dark:hover:bg-slate-800/50 transition-colors"
         >
           {selectable ? (
             <button
@@ -148,7 +150,7 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
                   : '질병 묶기 선택'
               }
               className={`mt-1 shrink-0 transition-colors ${
-                selected ? 'text-teal-600 dark:text-teal-400' : 'text-slate-300 dark:text-slate-600'
+                selected ? 'text-semantic-accent' : 'text-slate-300 dark:text-slate-600'
               }`}
             >
               {selected ? <CheckSquare size={20} /> : <Square size={20} />}
@@ -161,7 +163,7 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
 
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <h3 className="font-bold text-sm text-slate-800 dark:text-slate-100">
+              <h3 className="font-bold text-fluid-body text-slate-800 dark:text-slate-100">
                 {log.conditionId === UNASSIGNED_CONDITION_ID
                   ? isEn
                     ? 'Unassigned Symptom'
@@ -169,25 +171,25 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
                   : condition?.label || (isEn ? 'Unspecified' : '미지정')}
               </h3>
               {isNewType && (
-                <span className="text-[9px] bg-blue-600 text-white px-1.5 py-0.5 rounded font-bold uppercase">
+                <span className="ui-badge bg-blue-600 text-white uppercase">
                   {t('firstOccurrence')}
                 </span>
               )}
               {log.postMedIntensity !== undefined && (
-                <span className="text-[10px] bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 px-1.5 py-0.5 rounded font-extrabold border border-emerald-300 dark:border-emerald-800">
+                <span className="ui-badge bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
                   {isEn
                     ? `Med Effect: ${log.intensity}→${log.postMedIntensity}`
                     : `복약 효과: ${log.intensity}→${log.postMedIntensity}`}
                 </span>
               )}
               {hasRedFlags && (
-                <span className="inline-flex items-center gap-0.5 text-[10px] bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 px-1.5 py-0.5 rounded font-bold">
-                  <AlertCircle size={10} /> {isEn ? 'Red Flag' : '위험징후'}
+                <span className="ui-badge bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">
+                  <AlertCircle size={11} className="shrink-0" /> {isEn ? 'Red Flag' : '위험징후'}
                 </span>
               )}
             </div>
 
-            <div className="text-[11px] text-slate-400">
+            <div className="text-fluid-meta text-slate-500 dark:text-slate-400">
               {log.bodyPartOverride || condition?.bodyPart || (isEn ? 'Unspecified' : '미지정')} •{' '}
               {format(
                 new Date(log.date),
@@ -209,14 +211,14 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
                     {log.painQuality?.slice(0, 3).map((q) => (
                       <span
                         key={q}
-                        className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300"
+                        className="ui-badge bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
                       >
                         {getPqrstLabel('quality', q, resolvedLanguage)}
                       </span>
                     ))}
                     {log.medication && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-[10px] font-semibold text-blue-700 dark:text-blue-300">
-                        <Pill size={10} /> {log.medication}
+                      <span className="ui-badge bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
+                        <Pill size={11} className="shrink-0" /> {log.medication}
                       </span>
                     )}
                     {log.triggers?.slice(0, 2).map((tr) => {
@@ -224,7 +226,7 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
                       return (
                         <span
                           key={tr}
-                          className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                          className="ui-badge bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300"
                         >
                           {isEn ? `Trigger: ${trLabel}` : `유발: ${trLabel}`}
                         </span>
@@ -233,7 +235,7 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
                   </div>
                 )}
                 {log.notes && (
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug">
+                  <p className="text-fluid-meta text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug">
                     “{log.notes}”
                   </p>
                 )}
@@ -244,11 +246,11 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
 
         <div
           onClick={handleToggle}
-          className="flex items-center gap-3 p-3.5 pl-2 cursor-pointer border-l border-slate-100 dark:border-slate-800 shrink-0"
+          className="flex items-center gap-2.5 p-3.5 pl-2.5 cursor-pointer border-l border-semantic-subtle shrink-0"
         >
           <div className="text-right">
             <div
-              className={`font-black text-lg ${
+              className={`font-black text-fluid-metric tabular-nums ${
                 log.intensity >= 8
                   ? 'text-rose-500'
                   : log.intensity >= 5
@@ -258,7 +260,7 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
             >
               {log.intensity}
             </div>
-            <div className="text-[9px] text-slate-400 uppercase font-bold">NRS</div>
+            <div className="text-[10px] text-slate-400 uppercase font-bold">NRS</div>
           </div>
           <div className="text-slate-400">
             {expanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
@@ -267,26 +269,26 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
       </div>
 
       {expanded && (
-        <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-3 animate-in fade-in">
-          <div className="flex justify-end gap-3 text-xs">
+        <div className="p-4 border-t border-semantic-subtle bg-[var(--surface-muted)]/60 space-y-3 animate-in fade-in">
+          <div className="flex flex-wrap justify-end gap-3 text-fluid-meta">
             <button
               type="button"
               onClick={beginEdit}
-              className="flex items-center gap-1 font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
+              className="inline-flex items-center gap-1 min-h-[2rem] px-2.5 py-1 rounded-lg font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800"
             >
               <Edit3 size={13} /> {t('editRecord')}
             </button>
             <button
               type="button"
               onClick={handleDelete}
-              className="flex items-center gap-1 font-bold text-rose-500 hover:text-rose-600"
+              className="inline-flex items-center gap-1 min-h-[2rem] px-2.5 py-1 rounded-lg font-bold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
             >
               <Trash2 size={13} /> {t('deleteRecord')}
             </button>
           </div>
 
           {(hasQuality || hasTriggers || hasRelief || log.radiation || hasRedFlags) && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700/70 bg-white dark:bg-slate-900 p-2.5 space-y-1.5 text-[11px]">
+            <div className="rounded-xl surface-card-default p-3 space-y-1.5 text-fluid-meta">
               {hasQuality && (
                 <div>
                   <span className="font-bold text-slate-500 mr-1.5">{isEn ? 'Quality:' : '양상:'}</span>
@@ -337,7 +339,7 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
           )}
 
           {log.medication && (
-            <div className="flex items-center gap-1.5 text-xs text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 p-2.5 rounded-xl border border-blue-100 dark:border-blue-900">
+            <div className="flex flex-wrap items-center gap-1.5 text-fluid-meta text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 p-2.5 rounded-xl border border-blue-100 dark:border-blue-900">
               <Pill size={15} className="text-blue-500 shrink-0" />
               <span className="font-bold">{t('treatment')}:</span>
               <span>{log.medication}</span>
@@ -345,15 +347,15 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
           )}
 
           {log.postMedIntensity !== undefined && (
-            <div className="flex flex-wrap items-center justify-between gap-1 text-xs bg-emerald-50 dark:bg-emerald-950/50 p-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200">
-              <div className="flex items-center gap-1.5 font-bold">
-                <span className="flex h-5 w-5 items-center justify-center rounded bg-emerald-600 text-white text-[10px]">💊</span>
+            <div className="flex flex-wrap items-center justify-between gap-1 text-fluid-meta bg-emerald-50 dark:bg-emerald-950/50 p-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200">
+              <div className="flex flex-wrap items-center gap-1.5 font-bold">
+                <span className="flex h-5 w-5 items-center justify-center rounded bg-emerald-600 text-white text-[10px] shrink-0">💊</span>
                 <span>
                   {isEn
                     ? `Med Effect: NRS ${log.intensity} → ${log.postMedIntensity}`
                     : `복약 효과: NRS ${log.intensity} → ${log.postMedIntensity}`}
                 </span>
-                <span className="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                <span className="font-extrabold text-emerald-700 dark:text-emerald-300">
                   ({log.intensity > log.postMedIntensity
                     ? isEn
                       ? `-${log.intensity - log.postMedIntensity} improved`
@@ -368,7 +370,7 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
                 </span>
               </div>
               {log.postMedEvaluatedAt && (
-                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
                   {format(new Date(log.postMedEvaluatedAt), 'HH:mm')} {isEn ? 'evaluated' : '평가'}
                 </span>
               )}
@@ -376,15 +378,15 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
           )}
 
           {log.postMedSideEffects && log.postMedSideEffects.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs bg-amber-50 dark:bg-amber-950/40 p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200">
-              <span className="font-bold text-[11px] text-amber-800 dark:text-amber-300">
+            <div className="flex flex-wrap items-center gap-1.5 text-fluid-meta bg-amber-50 dark:bg-amber-950/40 p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200">
+              <span className="font-bold text-amber-800 dark:text-amber-300">
                 {isEn ? 'Reported Side Effects:' : '보고된 부작용:'}
               </span>
               <div className="flex flex-wrap gap-1">
                 {log.postMedSideEffects.map((se) => (
                   <span
                     key={se}
-                    className="px-2 py-0.5 rounded-md bg-amber-200/80 dark:bg-amber-900/60 text-amber-900 dark:text-amber-100 text-[10px] font-bold"
+                    className="ui-badge bg-amber-200/80 dark:bg-amber-900/60 text-amber-900 dark:text-amber-100"
                   >
                     {se}
                   </span>
@@ -394,13 +396,13 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
           )}
 
           {log.notes && (
-            <div className="text-xs text-slate-600 dark:text-slate-300 italic bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 leading-relaxed">
+            <div className="text-fluid-body text-slate-600 dark:text-slate-300 italic surface-card-default p-2.5 rounded-xl leading-relaxed">
               &ldquo;{log.notes}&rdquo;
             </div>
           )}
         </div>
       )}
-    </div>
+    </SurfaceCard>
   );
 };
 
@@ -706,89 +708,75 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
     }
   };
 
+  const pageTitle =
+    activeTab === 'list'
+      ? selectionMode
+        ? isEn
+          ? 'Select Logs to Group'
+          : '질병으로 묶을 기록 선택'
+        : t('historyTitle')
+      : activeTab === 'calendar'
+      ? t('calendarTitle')
+      : activeTab === 'stats'
+      ? isEn
+        ? 'Usage & Self-Log Stats'
+        : '사용 · 기록 통계'
+      : isEn
+      ? 'Claims & Vault'
+      : '진단·실손';
+
   return (
-    <div
-      className={`min-h-screen bg-slate-50 dark:bg-slate-950 p-4 text-slate-800 dark:text-slate-100 space-y-4 ${
-        selectionMode ? 'pb-40' : 'pb-28'
-      }`}
-    >
-      <header className="flex flex-col gap-2.5">
-        <h1 className="text-xl font-bold">
-          {activeTab === 'list'
-            ? selectionMode
-              ? isEn
-                ? 'Select Logs to Group'
-                : '질병으로 묶을 기록 선택'
-              : t('historyTitle')
-            : activeTab === 'calendar'
-            ? t('calendarTitle')
-            : activeTab === 'stats'
-            ? isEn
-              ? 'Usage & Treatment Stats'
-              : '사용 · 치료 통계'
-            : isEn
-            ? 'Claims & Vault'
-            : '진단·실손'}
-        </h1>
-
-        {!selectionMode && (
-          <div className="grid grid-cols-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-1 text-xs shadow-sm">
-            <button
-              type="button"
-              onClick={() => handleTabSwitch('list')}
-              className={`flex items-center justify-center gap-1 py-1.5 px-1 rounded-lg font-bold whitespace-nowrap transition-all ${
-                activeTab === 'list' ? 'bg-teal-700 text-white' : 'text-slate-500'
-              }`}
-            >
-              <ListIcon size={13} /> {isEn ? 'List' : '목록'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleTabSwitch('calendar')}
-              className={`flex items-center justify-center gap-1 py-1.5 px-1 rounded-lg font-bold whitespace-nowrap transition-all ${
-                activeTab === 'calendar' ? 'bg-teal-700 text-white' : 'text-slate-500'
-              }`}
-            >
-              <CalendarIcon size={13} /> {isEn ? 'Calendar' : '캘린더'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleTabSwitch('stats')}
-              className={`flex items-center justify-center gap-1 py-1.5 px-1 rounded-lg font-bold whitespace-nowrap transition-all ${
-                activeTab === 'stats' ? 'bg-teal-700 text-white' : 'text-slate-500'
-              }`}
-            >
-              <BarChart3 size={13} /> {isEn ? 'Stats' : '통계'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleTabSwitch('diagnostics')}
-              className={`flex items-center justify-center gap-1 py-1.5 px-1 rounded-lg font-bold whitespace-nowrap transition-all ${
-                activeTab === 'diagnostics' ? 'bg-teal-700 text-white' : 'text-slate-500'
-              }`}
-            >
-              <FileCheck2 size={13} /> {isEn ? 'Vault' : '진단·실손'}
-            </button>
-            {/* 진료 브리핑은 질병별 상세 화면의 '의료진 요약'으로 이동하고, 일시 주석 처리함
-            <button
-              type="button"
-              onClick={() => handleTabSwitch('briefing')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition-all ${
-                activeTab === 'briefing' ? 'bg-teal-700 text-white' : 'text-slate-500'
-              }`}
-            >
-              <Stethoscope size={13} /> 브리핑
-            </button>
-            */}
+    <PageShell
+      title={pageTitle}
+      contentClassName={selectionMode ? 'pb-40' : ''}
+      subHeader={
+        !selectionMode ? (
+          <div className="flex flex-col gap-2.5">
+            <div className="ui-segmented auto-grid-4">
+              <button
+                type="button"
+                onClick={() => handleTabSwitch('list')}
+                className={`ui-segmented-btn ${activeTab === 'list' ? 'ui-segmented-btn-active' : ''}`}
+              >
+                <ListIcon size={13} className="shrink-0" /> <span>{isEn ? 'List' : '목록'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTabSwitch('calendar')}
+                className={`ui-segmented-btn ${activeTab === 'calendar' ? 'ui-segmented-btn-active' : ''}`}
+              >
+                <CalendarIcon size={13} className="shrink-0" /> <span>{isEn ? 'Calendar' : '캘린더'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTabSwitch('stats')}
+                className={`ui-segmented-btn ${activeTab === 'stats' ? 'ui-segmented-btn-active' : ''}`}
+              >
+                <BarChart3 size={13} className="shrink-0" /> <span>{isEn ? 'Stats' : '통계'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTabSwitch('diagnostics')}
+                className={`ui-segmented-btn ${activeTab === 'diagnostics' ? 'ui-segmented-btn-active' : ''}`}
+              >
+                <FileCheck2 size={13} className="shrink-0" /> <span>{isEn ? 'Vault' : '진단·실손'}</span>
+              </button>
+              {/* 진료 브리핑은 질병별 상세 화면의 '의료진 요약'으로 이동하고, 일시 주석 처리함 */}
+            </div>
           </div>
-        )}
-      </header>
-
+        ) : undefined
+      }
+    >
       {toastMsg && (
-        <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-3.5 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
-          <Check size={14} />
+        <SurfaceCard
+          variant="elevated"
+          padding="sm"
+          accentBorder
+          className="text-fluid-meta font-bold text-semantic-accent flex items-center gap-2"
+        >
+          <Check size={14} className="shrink-0" />
           <span>{toastMsg}</span>
-        </div>
+        </SurfaceCard>
       )}
 
       {activeTab === 'calendar' ? (
@@ -803,15 +791,15 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
         <>
           {/* Selection Mode Guide Banner OR Unassigned Prompt */}
           {selectionMode ? (
-            <div className="rounded-2xl border border-teal-200 dark:border-teal-800/80 bg-teal-50/70 dark:bg-teal-950/30 p-3.5 space-y-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-xs font-extrabold text-teal-900 dark:text-teal-200">
+            <SurfaceCard variant="elevated" accentBorder className="space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-fluid-body font-extrabold text-semantic-accent">
                     {isEn
                       ? 'Review log details and choose entries to group'
                       : '기록 상세를 확인하며 질병으로 묶을 항목을 고르세요'}
                   </p>
-                  <p className="text-[11px] text-teal-700 dark:text-teal-400">
+                  <p className="text-fluid-meta text-slate-500 dark:text-slate-400 mt-0.5">
                     {isEn
                       ? 'Tap a card to select, or tap › to expand full symptoms & notes'
                       : '카드를 누르면 선택/해제되고, 오른쪽 화살표(›)로 전체 메모와 증상을 펼쳐 볼 수 있습니다'}
@@ -820,24 +808,22 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                 <button
                   type="button"
                   onClick={exitGroupingMode}
-                  className="shrink-0 px-2.5 py-1 rounded-lg border border-teal-200 dark:border-teal-800 bg-white dark:bg-slate-900 text-[11px] font-bold text-slate-600 dark:text-slate-300"
+                  className="ui-btn-secondary min-h-[2rem] py-1 px-2.5 shrink-0"
                 >
                   {t('cancel')}
                 </button>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex rounded-lg bg-white/80 dark:bg-slate-900 p-0.5 border border-teal-200/80 dark:border-teal-800/60 text-[11px] font-bold">
+                <div className="ui-segmented flex flex-wrap gap-1">
                   <button
                     type="button"
                     onClick={() => {
                       triggerHaptic();
                       setGroupFilter('unassigned');
                     }}
-                    className={`px-2.5 py-1 rounded-md transition-colors ${
-                      groupFilter === 'unassigned'
-                        ? 'bg-teal-700 text-white'
-                        : 'text-slate-500 dark:text-slate-400'
+                    className={`ui-segmented-btn min-h-[2rem] ${
+                      groupFilter === 'unassigned' ? 'ui-segmented-btn-active' : ''
                     }`}
                   >
                     {isEn ? `Unassigned (${unassignedLogs.length})` : `원인 미상 (${unassignedLogs.length})`}
@@ -848,10 +834,8 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                       triggerHaptic();
                       setGroupFilter('all');
                     }}
-                    className={`px-2.5 py-1 rounded-md transition-colors ${
-                      groupFilter === 'all'
-                        ? 'bg-teal-700 text-white'
-                        : 'text-slate-500 dark:text-slate-400'
+                    className={`ui-segmented-btn min-h-[2rem] ${
+                      groupFilter === 'all' ? 'ui-segmented-btn-active' : ''
                     }`}
                   >
                     {isEn ? `All Logs (${logs.length})` : `전체 기록 (${logs.length})`}
@@ -862,7 +846,7 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                   <button
                     type="button"
                     onClick={toggleSelectAllVisible}
-                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200"
+                    className="ui-btn-secondary min-h-[2rem] py-1 px-2.5"
                   >
                     {allVisibleSelected
                       ? isEn
@@ -874,17 +858,21 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                   </button>
                 )}
               </div>
-            </div>
+            </SurfaceCard>
           ) : (
             unassignedLogs.length > 0 && (
-              <div className="rounded-2xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/25 p-3.5 flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+              <SurfaceCard
+                variant="elevated"
+                padding="sm"
+                className="border-amber-300 dark:border-amber-800/80 flex flex-wrap items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-fluid-body font-extrabold text-amber-900 dark:text-amber-200">
                     {isEn
                       ? `${unassignedLogs.length} unassigned logs`
                       : `원인 미상 증상 ${unassignedLogs.length}건`}
                   </p>
-                  <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  <p className="text-fluid-meta text-amber-700 dark:text-amber-400">
                     {isEn
                       ? 'Select logs to group them under a diagnosed condition'
                       : '기록 내역을 보며 체크해서 하나의 질병으로 묶을 수 있습니다'}
@@ -893,11 +881,11 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                 <button
                   type="button"
                   onClick={() => startGroupingMode('unassigned')}
-                  className="shrink-0 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-1"
+                  className="shrink-0 min-h-[2.25rem] px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-fluid-meta font-bold inline-flex items-center gap-1 shadow-sm"
                 >
                   <FolderPlus size={14} /> {isEn ? 'Group' : '질병으로 묶기'}
                 </button>
-              </div>
+              </SurfaceCard>
             )
           )}
 
@@ -908,7 +896,7 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                 <button
                   type="button"
                   onClick={() => startGroupingMode(unassignedLogs.length > 0 ? 'unassigned' : 'all')}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-teal-700 dark:text-teal-400 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="ui-btn-secondary min-h-[2.25rem] py-1.5 px-3 text-semantic-accent"
                 >
                   <FolderPlus size={14} /> {isEn ? 'Select & Group' : '선택해서 질병 묶기'}
                 </button>
@@ -916,7 +904,7 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                 <div />
               )}
 
-              <div className="flex bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-1 text-xs shadow-sm">
+              <div className="ui-segmented flex flex-wrap gap-0.5 max-w-full">
                 {(
                   [
                     { id: 'day', label: isEn ? 'Day' : '일별' },
@@ -932,10 +920,8 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                       triggerHaptic();
                       setListViewMode(mode.id);
                     }}
-                    className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
-                      listViewMode === mode.id
-                        ? 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900'
-                        : 'text-slate-400'
+                    className={`ui-segmented-btn min-h-[2rem] px-2.5 ${
+                      listViewMode === mode.id ? 'ui-segmented-btn-active' : ''
                     }`}
                   >
                     {mode.label}
@@ -948,47 +934,49 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
           {/* Grouped Logs List */}
           <div className="space-y-4">
             {groupedSections.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-2 text-xs text-slate-400">
-                <p>
-                  {selectionMode && groupFilter === 'unassigned'
+              <EmptyState
+                title={
+                  selectionMode && groupFilter === 'unassigned'
                     ? isEn
                       ? 'No unassigned symptom logs to group.'
                       : '묶을 원인 미상 증상 기록이 없습니다.'
                     : isEn
                     ? 'No pain logs recorded yet.'
-                    : '기록된 통증 내역이 없습니다.'}
-                </p>
-                {selectionMode && groupFilter === 'unassigned' && logs.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setGroupFilter('all')}
-                    className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold"
-                  >
-                    {isEn ? 'Choose from All Logs' : '전체 기록에서 고르기'}
-                  </button>
-                )}
-              </div>
+                    : '기록된 통증 내역이 없습니다.'
+                }
+                action={
+                  selectionMode && groupFilter === 'unassigned' && logs.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setGroupFilter('all')}
+                      className="ui-btn-secondary"
+                    >
+                      {isEn ? 'Choose from All Logs' : '전체 기록에서 고르기'}
+                    </button>
+                  ) : undefined
+                }
+              />
             ) : (
               groupedSections.map((section) => (
-                <div key={section.key} className="space-y-2">
-                  <div className="flex items-center justify-between px-1 gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-bold text-slate-600 dark:text-slate-300 truncate">
+                <div key={section.key} className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between px-1 gap-2">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
+                      <span className="text-fluid-body font-extrabold text-slate-700 dark:text-slate-200">
                         {section.title}
                       </span>
                       {section.subtitle && (
-                        <span className="text-[10px] font-semibold text-slate-400 truncate">
+                        <span className="text-fluid-meta font-semibold text-slate-500 dark:text-slate-400">
                           ({section.subtitle})
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                       {section.avgIntensity && (
-                        <span className="text-[10px] font-bold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-2 py-0.5 rounded-full">
+                        <span className="ui-badge bg-semantic-accent-soft">
                           {isEn ? `Avg ${section.avgIntensity}` : `평균 ${section.avgIntensity}`}
                         </span>
                       )}
-                      <span className="text-[10px] font-bold text-slate-400 bg-slate-200 dark:bg-slate-800 px-2 py-0.5 rounded-full">
+                      <span className="ui-badge bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                         {isEn ? `${section.logs.length}` : `${section.logs.length}건`}
                       </span>
                       {section.conditionId && !selectionMode && (
@@ -998,14 +986,14 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                             triggerHaptic();
                             navigate(`/condition/${section.conditionId}`);
                           }}
-                          className="inline-flex items-center gap-0.5 text-[10px] font-bold text-teal-700 dark:text-teal-400 hover:underline"
+                          className="inline-flex items-center gap-0.5 text-fluid-meta font-bold text-semantic-accent hover:underline"
                         >
-                          {isEn ? 'Trend' : '추이'} <ArrowRight size={10} />
+                          {isEn ? 'Trend' : '추이'} <ArrowRight size={11} />
                         </button>
                       )}
                     </div>
                   </div>
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {section.logs.map((log) => {
                       const cond = conditions.find((c) => c.id === log.conditionId);
                       return (
@@ -1043,12 +1031,17 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
       {/* Floating Bottom Selection Action Bar */}
       {activeTab === 'list' && selectionMode && (
         <div className="fixed bottom-20 left-4 right-4 z-40 max-w-md mx-auto">
-          <div className="rounded-2xl border border-teal-500/30 bg-slate-900/95 dark:bg-slate-900/95 text-white px-4 py-3 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-extrabold text-emerald-300">
+          <SurfaceCard
+            variant="glass"
+            padding="sm"
+            accentBorder
+            className="flex flex-wrap items-center justify-between gap-3 shadow-2xl"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-fluid-body font-extrabold text-semantic-accent">
                 {isEn ? `${selectedIds.length} selected` : `${selectedIds.length}건 선택됨`}
               </p>
-              <p className="text-[10px] text-slate-300">
+              <p className="text-fluid-meta text-slate-500 dark:text-slate-300">
                 {isEn ? 'Group into a shared condition timeline' : '같은 질병 경과로 묶어 추적합니다'}
               </p>
             </div>
@@ -1056,12 +1049,12 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
               type="button"
               disabled={selectedIds.length === 0}
               onClick={openAssignDialog}
-              className="shrink-0 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:bg-slate-700 disabled:text-slate-400 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
+              className="ui-btn-primary shrink-0"
             >
               <FolderPlus size={14} />{' '}
               {isEn ? `Group (${selectedIds.length})` : `질병으로 묶기 (${selectedIds.length})`}
             </button>
-          </div>
+          </SurfaceCard>
         </div>
       )}
 
@@ -1076,10 +1069,10 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
             <form
               onSubmit={handleConfirmAssign}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-3.5"
+              className="w-full max-w-sm rounded-2xl surface-card-elevated p-5 space-y-3.5"
             >
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-bold text-fluid-section">
                   {isEn
                     ? `Group ${selectedIds.length} Selected Logs`
                     : `선택한 ${selectedIds.length}건의 기록을 질병으로 묶기`}
@@ -1087,21 +1080,19 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                 <button
                   type="button"
                   onClick={() => setAssignDialogOpen(false)}
-                  className="text-slate-400"
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                 >
                   <X size={18} />
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs font-bold">
+              <div className="ui-segmented auto-grid-2">
                 <button
                   type="button"
                   disabled={activeConditions.length === 0}
                   onClick={() => setTargetMode('existing')}
-                  className={`py-1.5 rounded-lg ${
-                    targetMode === 'existing'
-                      ? 'bg-white dark:bg-slate-900 shadow-sm'
-                      : 'text-slate-500 disabled:opacity-40'
+                  className={`ui-segmented-btn ${
+                    targetMode === 'existing' ? 'ui-segmented-btn-active' : 'disabled:opacity-40'
                   }`}
                 >
                   {isEn ? 'Existing Condition' : '기존 질병에 연결'}
@@ -1109,8 +1100,8 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                 <button
                   type="button"
                   onClick={() => setTargetMode('new')}
-                  className={`py-1.5 rounded-lg ${
-                    targetMode === 'new' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'
+                  className={`ui-segmented-btn ${
+                    targetMode === 'new' ? 'ui-segmented-btn-active' : ''
                   }`}
                 >
                   {isEn ? 'New Condition' : '새 확정 질병 생성'}
@@ -1121,7 +1112,7 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                 <select
                   value={targetCondId}
                   onChange={(e) => setTargetCondId(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
+                  className="ui-input font-bold"
                 >
                   {activeConditions.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1136,22 +1127,22 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                     placeholder={isEn ? 'Condition name (e.g., Lumbar Disc)' : '확정된 질병명 (예: 요추 추간판 탈출증)'}
                     value={newLabel}
                     onChange={(e) => setNewLabel(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                    className="ui-input"
                   />
                   <input
                     type="text"
                     placeholder={isEn ? 'Body part (e.g., Lower Back)' : '부위 (예: 허리/요통)'}
                     value={newBodyPart}
                     onChange={(e) => setNewBodyPart(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                    className="ui-input"
                   />
                 </div>
               )}
 
-              {assignError && <p className="text-xs font-bold text-rose-500">{assignError}</p>}
+              {assignError && <p className="text-fluid-meta font-bold text-rose-500">{assignError}</p>}
 
               {overwriteTargets.length > 0 && (
-                <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 p-3 space-y-2 text-xs">
+                <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 p-3 space-y-2 text-fluid-meta">
                   <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200 font-bold">
                     <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                     <span>
@@ -1160,7 +1151,7 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                         : `기존 질병(${overwriteConditionNames.join(', ')})에 이미 기록된 ${overwriteTargets.length}건이 포함되어 있습니다.`}
                     </span>
                   </div>
-                  <label className="flex items-start gap-2 cursor-pointer select-none text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                  <label className="flex items-start gap-2 cursor-pointer select-none font-semibold text-amber-800 dark:text-amber-300">
                     <input
                       type="checkbox"
                       checked={overwriteConfirmed}
@@ -1183,7 +1174,7 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
               <button
                 type="submit"
                 disabled={overwriteTargets.length > 0 && !overwriteConfirmed}
-                className="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-600 disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs transition-colors"
+                className="ui-btn-primary w-full"
               >
                 {isEn
                   ? `Confirm Grouping (${selectedIds.length})`
@@ -1195,7 +1186,7 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
         )}
 
       {deleteAuthModal}
-    </div>
+    </PageShell>
   );
 };
 

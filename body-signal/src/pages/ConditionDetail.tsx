@@ -447,11 +447,7 @@ export const ConditionDetailPage: React.FC = () => {
               triggerHaptic();
               setShowDoctorSummary((prev) => !prev);
             }}
-            className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold border transition-all ${
-              showDoctorSummary
-                ? 'bg-semantic-accent border-transparent shadow-sm'
-                : 'bg-semantic-accent-soft border-[var(--accent-ring)]'
-            }`}
+            className={showDoctorSummary ? 'ui-btn-primary min-h-[2.25rem] py-1.5 px-3' : 'ui-btn-secondary min-h-[2.25rem] py-1.5 px-3 text-semantic-accent'}
           >
             <Stethoscope size={14} />
             {isEn ? 'Visit View' : '진료 보기'}
@@ -538,11 +534,11 @@ export const ConditionDetailPage: React.FC = () => {
       )}
 
       {/* Condition Management Action Bar (Archive/Resume + Merge) */}
-      <div className="flex items-center gap-2 flex-wrap">
+      <div className="auto-grid-2">
         <button
           type="button"
           onClick={handleToggleArchive}
-          className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 shadow-sm active:scale-98"
+          className="ui-btn-secondary"
         >
           {condition.isArchived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
           <span>
@@ -563,7 +559,7 @@ export const ConditionDetailPage: React.FC = () => {
               triggerHaptic();
               setIsMergeOpen(true);
             }}
-            className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold border border-[var(--accent-ring)] bg-semantic-accent-soft shadow-sm active:scale-98"
+            className="ui-btn-secondary !bg-[var(--accent-soft)] !border-[var(--accent-ring)] text-semantic-accent"
           >
             <GitMerge size={14} />
             <span>{isEn ? 'Merge Condition' : '다른 질병으로 병합'}</span>

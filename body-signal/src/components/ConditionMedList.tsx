@@ -104,7 +104,7 @@ export const ConditionMedList: React.FC<ConditionMedListProps> = ({
               triggerHaptic();
               setShowAddModal(true);
             }}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold bg-semantic-accent shadow-sm active:scale-95"
+            className="ui-btn-primary rounded-full min-h-[2.125rem] py-1.5 px-3"
           >
             <Plus size={13} />
             <span>{isEn ? 'Add Med' : '약 추가'}</span>
@@ -210,7 +210,7 @@ export const ConditionMedList: React.FC<ConditionMedListProps> = ({
 
                 {isActive && (
                   <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-slate-800/80 flex-wrap">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {hasStock && (
                         <button
                           type="button"
@@ -218,7 +218,7 @@ export const ConditionMedList: React.FC<ConditionMedListProps> = ({
                             triggerHaptic();
                             await adjustMedicationStock([med.id], -1);
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold"
+                          className="ui-btn-secondary min-h-[2rem] py-1 px-2.5"
                         >
                           <Minus size={11} /> 1
                         </button>
@@ -230,7 +230,7 @@ export const ConditionMedList: React.FC<ConditionMedListProps> = ({
                           setRefillTargetId((prev) => (prev === med.id ? null : med.id));
                           setRefillAmount('10');
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-semantic-accent-soft text-[11px] font-bold"
+                        className="ui-btn-secondary min-h-[2rem] py-1 px-2.5 !bg-[var(--accent-soft)] !border-[var(--accent-ring)] text-semantic-accent"
                       >
                         <RefreshCw size={11} /> {isEn ? 'Refill / Set Stock' : '리필 · 잔여 보충'}
                       </button>
@@ -239,26 +239,26 @@ export const ConditionMedList: React.FC<ConditionMedListProps> = ({
                 )}
 
                 {refillTargetId === med.id && (
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
                     <input
                       type="number"
                       min={1}
                       value={refillAmount}
                       onChange={(e) => setRefillAmount(e.target.value)}
                       aria-label={isEn ? 'Refill quantity' : '보충 수량'}
-                      className="w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-bold"
+                      className="ui-input w-24 min-h-[2.125rem] py-1 font-bold"
                     />
                     <button
                       type="button"
                       onClick={() => handleRefillSubmit(med)}
-                      className="px-3 py-1.5 rounded-lg bg-semantic-accent text-xs font-bold"
+                      className="ui-btn-primary min-h-[2.125rem] py-1 px-3"
                     >
                       {isEn ? 'Apply' : '적용'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setRefillTargetId(null)}
-                      className="px-2 py-1.5 rounded-lg text-xs font-bold text-slate-500"
+                      className="ui-btn-secondary min-h-[2.125rem] py-1 px-2.5"
                     >
                       {isEn ? 'Cancel' : '취소'}
                     </button>

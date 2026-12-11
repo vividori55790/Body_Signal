@@ -399,6 +399,7 @@ export const UserSettingsSchema = z.object({
   themeAccent: ThemeAccentSchema.default('emerald'),
   logoVariant: LogoVariantSchema.default('cube-3d'),
   hapticsEnabled: z.boolean().default(true),
+  lockScreenAnimationEnabled: z.boolean().default(true),
   reminderEnabled: z.boolean().default(false), // Deferred to v4.0.0 UI (disabled under Zero Dead-Control Gate)
   reminderTime: z.string().default('21:00'), // HH:mm
   pinEnabled: z.boolean().default(false),
@@ -418,10 +419,11 @@ export const UserSettingsSchema = z.object({
 
 export type UserSettings = Omit<
   z.infer<typeof UserSettingsSchema>,
-  'medicationPresets' | 'filterPresets'
+  'medicationPresets' | 'filterPresets' | 'lockScreenAnimationEnabled'
 > & {
   medicationPresets: MedicationPreset[];
   filterPresets?: FilterPreset[];
+  lockScreenAnimationEnabled?: boolean;
 };
 
 export const DEFAULT_USER_SETTINGS: UserSettings = UserSettingsSchema.parse({});

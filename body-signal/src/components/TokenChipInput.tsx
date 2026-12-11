@@ -238,15 +238,15 @@ export const TokenChipInput: React.FC<TokenChipInputProps> = ({
                 disabled={disabled}
                 aria-pressed={isSelected}
                 onClick={() => handleSuggestionToggle(item.label)}
-                className={`inline-flex items-center gap-1 min-h-[34px] px-3 py-1 rounded-full text-xs font-bold border transition-all disabled:opacity-50 ${
+                className={`ui-pill min-h-[2.125rem] disabled:opacity-50 ${
                   isSelected
-                    ? 'bg-semantic-accent border-transparent shadow-sm'
+                    ? 'ui-pill-active'
                     : item.highlighted
-                    ? 'bg-semantic-accent-soft border-[var(--accent-ring)]'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-[var(--accent-ring)]'
+                    ? 'bg-semantic-accent-soft border-semantic-accent text-semantic-accent'
+                    : ''
                 }`}
               >
-                {isSelected && <Check size={12} strokeWidth={2.75} />}
+                {isSelected && <Check size={12} strokeWidth={2.75} className="shrink-0" />}
                 <span>{item.label}</span>
                 {item.badge && (
                   <span className="text-[10px] opacity-80 font-semibold">({item.badge})</span>
@@ -258,7 +258,7 @@ export const TokenChipInput: React.FC<TokenChipInputProps> = ({
         </div>
       )}
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <input
           type="text"
           value={draft}
@@ -279,14 +279,14 @@ export const TokenChipInput: React.FC<TokenChipInputProps> = ({
               commitDraft(draft, commitOnSpace);
             }
           }}
-          className="flex-1 min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)] disabled:opacity-50"
+          className="ui-input flex-1 min-w-[9rem] disabled:opacity-50"
         />
         <button
           type="button"
           disabled={disabled || !draft.trim()}
           aria-label={addLabel}
           onClick={() => commitDraft(draft, commitOnSpace)}
-          className="shrink-0 min-h-[42px] px-3 rounded-xl bg-semantic-accent font-bold text-xs inline-flex items-center gap-1 shadow-sm disabled:opacity-40"
+          className="ui-btn-primary shrink-0 min-h-[2.625rem]"
         >
           <Plus size={14} />
           <span>{addLabel}</span>
@@ -308,9 +308,9 @@ export const TokenChipInput: React.FC<TokenChipInputProps> = ({
               disabled={disabled}
               aria-label={`${removeLabelPrefix} ${token}`}
               onClick={() => handleRemoveToken(idx)}
-              className="inline-flex items-center gap-1.5 min-h-[34px] pl-3 pr-2.5 py-1 rounded-full text-xs font-bold bg-semantic-accent-soft border border-[var(--accent-ring)] hover:opacity-85 transition-opacity disabled:opacity-50"
+              className="ui-pill min-h-[2.125rem] bg-semantic-accent-soft border-semantic-accent text-semantic-accent hover:opacity-85 disabled:opacity-50"
             >
-              <span className="break-all text-left">{token}</span>
+              <span className="break-words text-left">{token}</span>
               <X size={13} strokeWidth={2.5} className="shrink-0 opacity-80" />
             </button>
           ))}

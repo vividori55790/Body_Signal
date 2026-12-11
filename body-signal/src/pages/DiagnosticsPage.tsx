@@ -37,6 +37,7 @@ import {
 import { toLocalYmd } from '../utils/dateUtils';
 import { focusInvalidElement } from '../utils/formFocus';
 import { triggerHaptic } from '../utils/native';
+import { EmptyState, PageShell, SurfaceCard } from '../components/ui';
 
 export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const location = useLocation();
@@ -344,44 +345,52 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
     }
   };
 
-  return (
-    <div className={`${embedded ? 'space-y-4' : 'min-h-screen bg-slate-50 dark:bg-slate-950 p-4 pb-28 text-slate-800 dark:text-slate-100 space-y-4'}`}>
-      {/* Header */}
-      <header className="flex items-center justify-between gap-2">
-        <div>
-          {!embedded && (
-            <h1 className="text-xl font-bold">{isEn ? 'Diagnostic & Insurance Vault' : '진단·실손 보관함'}</h1>
-          )}
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+  const addRecordBtn = (
+    <button
+      type="button"
+      onClick={() => {
+        triggerHaptic();
+        setIsFormOpen(true);
+      }}
+      className="ui-btn-primary shrink-0"
+    >
+      <Plus size={15} /> {isEn ? 'Add Record' : '진단 등록'}
+    </button>
+  );
+
+  const content = (
+    <div className="space-y-4">
+      {/* Header (embedded mode only; standalone uses PageShell header) */}
+      {embedded && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-fluid-meta text-slate-500 dark:text-slate-400 min-w-0 flex-1">
             {isEn ? 'Encrypted Document Vault · Claim Deadlines' : '암호화 사진 보관 · 실손 마감 D-day'}
           </p>
+          {addRecordBtn}
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic();
-            setIsFormOpen(true);
-          }}
-          className="shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm active:scale-95 transition-all"
-        >
-          <Plus size={15} /> {isEn ? 'Add Record' : '진단 등록'}
-        </button>
-      </header>
+      )}
 
       {/* Insurance Deadline Summary Banner */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 shadow-sm flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
+      <SurfaceCard
+        variant="elevated"
+        padding="sm"
+        accentBorder={pendingStats.urgentCount === 0}
+        className={`flex flex-wrap items-center justify-between gap-2.5 ${
+          pendingStats.urgentCount > 0 ? 'border-rose-300 dark:border-rose-800/80' : ''
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div
-            className={`p-2 rounded-xl ${
+            className={`p-2 rounded-xl shrink-0 ${
               pendingStats.urgentCount > 0
                 ? 'bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400'
-                : 'bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400'
+                : 'bg-semantic-accent-soft'
             }`}
           >
             {pendingStats.urgentCount > 0 ? <AlertTriangle size={18} /> : <Shield size={18} />}
           </div>
-          <div>
-            <p className="text-xs font-bold">
+          <div className="min-w-0 flex-1">
+            <p className="text-fluid-body font-bold">
               {isEn ? `${pendingStats.pendingCount} pending claims` : `실손 청구 대기 ${pendingStats.pendingCount}건`}
               {pendingStats.urgentCount > 0 && (
                 <span className="ml-1.5 text-rose-600 dark:text-rose-400">
@@ -389,25 +398,25 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                 </span>
               )}
             </p>
-            <p className="text-[10px] text-slate-400">
+            <p className="text-fluid-meta text-slate-500 dark:text-slate-400 mt-0.5">
               {isEn
                 ? 'Tracks statutory claim window & safe latest filing date (14d prior)'
                 : '상법 제662조 기준 3년 소멸시효 · 추천 최후 접수일(만료 14일 전) 안내'}
             </p>
           </div>
         </div>
-      </div>
+      </SurfaceCard>
 
       {/* Controls: View Toggle (Grid vs Feed) + Sort + Filter */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
               triggerHaptic();
               setSortBy(sortBy === 'deadline' ? 'date' : 'deadline');
             }}
-            className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300"
+            className="ui-pill"
           >
             {isEn
               ? `Sort: ${sortBy === 'deadline' ? 'Earliest Deadline' : 'Latest Date'}`
@@ -419,17 +428,13 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               triggerHaptic();
               setFilterPendingOnly(!filterPendingOnly);
             }}
-            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors ${
-              filterPendingOnly
-                ? 'bg-emerald-600 border-emerald-600 text-white'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-            }`}
+            className={`ui-pill ${filterPendingOnly ? 'ui-pill-active' : ''}`}
           >
             {isEn ? 'Pending Only' : '미청구만'}
           </button>
         </div>
 
-        <div className="flex rounded-xl bg-slate-200/70 dark:bg-slate-800 p-1">
+        <div className="ui-segmented flex gap-0.5">
           <button
             type="button"
             aria-label={isEn ? 'Feed view' : '피드 뷰'}
@@ -437,10 +442,8 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               triggerHaptic();
               setViewMode('feed');
             }}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-              viewMode === 'feed'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-500'
+            className={`ui-segmented-btn min-h-[2rem] px-2.5 ${
+              viewMode === 'feed' ? 'ui-segmented-btn-active' : ''
             }`}
           >
             <ListIcon size={13} /> {isEn ? 'Feed' : '피드'}
@@ -452,10 +455,8 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               triggerHaptic();
               setViewMode('grid');
             }}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-              viewMode === 'grid'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-500'
+            className={`ui-segmented-btn min-h-[2rem] px-2.5 ${
+              viewMode === 'grid' ? 'ui-segmented-btn-active' : ''
             }`}
           >
             <LayoutGrid size={13} /> {isEn ? 'Grid' : '그리드'}
@@ -465,27 +466,29 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
 
       {/* Empty State */}
       {enrichedRecords.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 p-8 text-center space-y-2">
-          <Camera size={28} className="mx-auto text-slate-400" />
-          <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
-            {isEn ? 'No diagnostic or insurance records saved yet' : '저장된 진단서·실손 기록이 없습니다'}
-          </p>
-          <p className="text-xs text-slate-400">
-            {isEn
+        <EmptyState
+          icon={<Camera size={22} />}
+          title={
+            isEn ? 'No diagnostic or insurance records saved yet' : '저장된 진단서·실손 기록이 없습니다'
+          }
+          description={
+            isEn
               ? 'Encrypt receipts and diagnostic photos (EXIF stripped) and track claim deadlines.'
-              : '진단일자와 영수증/진단서 사진을 촬영해 암호화 보관하고, 실손 청구 마감일을 놓치지 마세요.'}
-          </p>
-        </div>
+              : '진단일자와 영수증/진단서 사진을 촬영해 암호화 보관하고, 실손 청구 마감일을 놓치지 마세요.'
+          }
+        />
       ) : viewMode === 'grid' ? (
         /* Grid View */
-        <div className="grid grid-cols-2 gap-3">
+        <div className="auto-grid-2">
           {enrichedRecords.map(({ record, insurance }) => {
             const firstPhotoId = record.photoIds?.[0];
             const thumbSrc = firstPhotoId ? decryptedPhotos[firstPhotoId] : undefined;
             return (
-              <div
+              <SurfaceCard
                 key={record.id}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm flex flex-col"
+                variant="default"
+                padding="none"
+                className="overflow-hidden flex flex-col"
               >
                 <div
                   onClick={() => {
@@ -497,7 +500,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                       });
                     }
                   }}
-                  className="h-32 bg-slate-100 dark:bg-slate-800 relative flex items-center justify-center cursor-pointer"
+                  className="h-32 bg-[var(--surface-muted)] relative flex items-center justify-center cursor-pointer"
                 >
                   {thumbSrc ? (
                     <img src={thumbSrc} alt={record.diagnosisName} className="w-full h-full object-cover" />
@@ -510,20 +513,20 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                     </span>
                   )}
                   <span
-                    className={`absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full text-[9px] font-bold border ${getBadgeStyle(
+                    className={`absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border max-w-[calc(100%-0.75rem)] leading-tight ${getBadgeStyle(
                       insurance.urgency
                     )}`}
                   >
                     {insurance.badgeText}
                   </span>
                 </div>
-                <div className="p-2.5 space-y-1 flex-1 flex flex-col justify-between">
-                  <div>
-                    <h3 className="font-bold text-xs truncate">{record.diagnosisName}</h3>
-                    <p className="text-[10px] text-slate-400 truncate">
+                <div className="p-3 space-y-1.5 flex-1 flex flex-col justify-between">
+                  <div className="space-y-0.5">
+                    <h3 className="font-bold text-fluid-body leading-snug">{record.diagnosisName}</h3>
+                    <p className="text-fluid-meta text-slate-500 dark:text-slate-400">
                       {record.diagnosisDate} {record.hospitalName ? `· ${record.hospitalName}` : ''}
                     </p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    <p className="text-fluid-meta text-slate-500 dark:text-slate-400">
                       {insurance.urgency === 'invalid_date'
                         ? isEn
                           ? 'Verify receipt/visit date'
@@ -533,11 +536,11 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                         : `참고 예상 시효: ~${insurance.deadlineDate}`}
                     </p>
                   </div>
-                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-semantic-subtle">
                     <button
                       type="button"
                       onClick={() => toggleClaimStatus(record)}
-                      className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400"
+                      className="text-fluid-meta font-bold text-semantic-accent"
                     >
                       {record.claimStatus === 'claimed'
                         ? isEn
@@ -555,22 +558,22 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                           navigate('/entry', { state: { editDiagnosticId: record.id } });
                         }}
                         aria-label={isEn ? 'Edit diagnostic record' : '진단 기록 수정'}
-                        className="text-slate-400 hover:text-emerald-600"
+                        className="p-1 text-slate-400 hover:text-semantic-accent"
                       >
-                        <Edit3 size={13} />
+                        <Edit3 size={14} />
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDelete(record)}
                         aria-label={isEn ? 'Delete diagnostic record' : '진단 기록 삭제'}
-                        className="text-slate-400 hover:text-rose-500"
+                        className="p-1 text-slate-400 hover:text-rose-500"
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={14} />
                       </button>
                     </div>
                   </div>
                 </div>
-              </div>
+              </SurfaceCard>
             );
           })}
         </div>
@@ -578,40 +581,40 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
         /* Feed View */
         <div className="space-y-3">
           {enrichedRecords.map(({ record, insurance }) => (
-            <article
+            <SurfaceCard
               key={record.id}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-3"
+              as="article"
+              variant="default"
+              className="space-y-3"
             >
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-bold text-sm">{record.diagnosisName}</h3>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h3 className="font-bold text-fluid-section">{record.diagnosisName}</h3>
                     {record.conditionId && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                      <span className="ui-badge bg-semantic-accent-soft border border-semantic-accent">
                         {conditions.find((c) => c.id === record.conditionId)?.label ||
                           (isEn ? 'Linked Condition' : '연결 질병')}
                       </span>
                     )}
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getBadgeStyle(
-                        insurance.urgency
-                      )}`}
+                      className={`ui-badge border ${getBadgeStyle(insurance.urgency)}`}
                     >
                       {insurance.badgeText}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-slate-400">
-                    <span className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-2 mt-1 text-fluid-meta text-slate-500 dark:text-slate-400">
+                    <span className="inline-flex items-center gap-1">
                       <Calendar size={12} /> {isEn ? 'Visit / Receipt' : '진료·수납일'} {record.diagnosisDate}
                     </span>
                     {record.hospitalName && (
-                      <span className="flex items-center gap-1">
+                      <span className="inline-flex items-center gap-1">
                         <Building2 size={12} /> {record.hospitalName}
                         {record.department ? ` (${record.department})` : ''}
                       </span>
                     )}
                     {record.amountKrw !== undefined && (
-                      <span className="font-bold text-slate-600 dark:text-slate-300">
+                      <span className="font-bold text-slate-700 dark:text-slate-200 tabular-nums">
                         {record.amountKrw.toLocaleString()}
                         {isEn ? ' KRW' : '원'}
                       </span>
@@ -627,7 +630,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                       navigate('/entry', { state: { editDiagnosticId: record.id } });
                     }}
                     aria-label={isEn ? 'Edit diagnostic record' : '진단 기록 수정'}
-                    className="p-1.5 text-slate-400 hover:text-emerald-600"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-semantic-accent"
                   >
                     <Edit3 size={15} />
                   </button>
@@ -635,7 +638,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                     type="button"
                     onClick={() => handleDelete(record)}
                     aria-label={isEn ? 'Delete diagnostic record' : '진단 기록 삭제'}
-                    className="p-1.5 text-slate-400 hover:text-rose-500"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500"
                   >
                     <Trash2 size={15} />
                   </button>
@@ -643,20 +646,22 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               </div>
 
               {/* Insurance Deadline Box */}
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-[11px] flex flex-wrap items-center justify-between gap-2">
-                <div className="space-y-0.5">
-                  <p className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                    <Clock size={12} className="text-emerald-500" />
-                    {insurance.urgency === 'invalid_date'
-                      ? isEn
-                        ? 'Unable to estimate deadline — check visit/receipt date'
-                        : '시효 계산 불가 — 진료·영수증 수납일을 확인하세요'
-                      : isEn
-                      ? `Reference Claim Window: ${insurance.deadlineDate} (${record.claimDeadlineYears || 3}y)`
-                      : `참고용 예상 시효: ${insurance.deadlineDate} (${record.claimDeadlineYears || 3}년 · 수납일 기준)`}
+              <div className="p-3 rounded-xl surface-card-muted text-fluid-meta flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5 min-w-0 flex-1">
+                  <p className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 flex-wrap">
+                    <Clock size={12} className="text-semantic-accent shrink-0" />
+                    <span>
+                      {insurance.urgency === 'invalid_date'
+                        ? isEn
+                          ? 'Unable to estimate deadline — check visit/receipt date'
+                          : '시효 계산 불가 — 진료·영수증 수납일을 확인하세요'
+                        : isEn
+                        ? `Reference Claim Window: ${insurance.deadlineDate} (${record.claimDeadlineYears || 3}y)`
+                        : `참고용 예상 시효: ${insurance.deadlineDate} (${record.claimDeadlineYears || 3}년 · 수납일 기준)`}
+                    </span>
                   </p>
                   {insurance.urgency !== 'invalid_date' && insurance.recommendedLatestDate && (
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    <p className="text-slate-500 dark:text-slate-400">
                       {isEn
                         ? '14-day reference buffer (varies by policy & individual receipt date): '
                         : '참고용 14일 전 기준일 (약관·개별 영수증 수납일별 상이): '}
@@ -667,11 +672,11 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                 <button
                   type="button"
                   onClick={() => toggleClaimStatus(record)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all ${
+                  className={
                     record.claimStatus === 'claimed'
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                  }`}
+                      ? 'ui-btn-primary min-h-[2.125rem] py-1.5 px-3'
+                      : 'ui-btn-secondary min-h-[2.125rem] py-1.5 px-3'
+                  }
                 >
                   <CheckCircle2 size={13} />
                   {record.claimStatus === 'claimed'
@@ -713,7 +718,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                                 title: `${record.diagnosisName} (${record.diagnosisDate})`,
                               });
                             }}
-                            className={`relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center ${
+                            className={`relative rounded-xl overflow-hidden border border-semantic-subtle bg-[var(--surface-muted)] flex items-center justify-center ${
                               isExpanded && record.photoIds.length > 4 ? 'aspect-square w-full' : 'h-24 w-24 shrink-0'
                             }`}
                           >
@@ -740,7 +745,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                             [record.id]: !prev[record.id],
                           }))
                         }
-                        className="text-[11px] font-bold text-teal-600 dark:text-teal-400 hover:underline"
+                        className="text-fluid-meta font-bold text-semantic-accent hover:underline"
                       >
                         {isExpanded
                           ? isEn
@@ -756,11 +761,11 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               })()}
 
               {record.notes && (
-                <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/40 p-2.5 rounded-xl">
+                <p className="text-fluid-body text-slate-600 dark:text-slate-300 surface-card-muted p-2.5 rounded-xl">
                   {record.notes}
                 </p>
               )}
-            </article>
+            </SurfaceCard>
           ))}
         </div>
       )}
@@ -771,10 +776,10 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
           <form
             onSubmit={handleSaveRecord}
             noValidate
-            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-3.5 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl surface-card-elevated p-5 space-y-3.5 max-h-[90vh] overflow-y-auto"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-base">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-bold text-fluid-section">
                 {isEn ? 'Add Diagnosis & Encrypted Photos' : '새 진단일자 & 암호화 사진 등록'}
               </h2>
               <button type="button" onClick={resetForm} className="p-1 text-slate-400">
@@ -782,9 +787,9 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="auto-grid-2">
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                <label className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
                   {isEn ? 'Visit / Receipt Date' : '진료·영수증 수납일'}
                 </label>
                 <input
@@ -796,21 +801,21 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                     setDiagnosisDate(e.target.value);
                     if (invalidField === 'diagnosisDate') setInvalidField(null);
                   }}
-                  className={`w-full p-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800 text-xs font-bold focus:outline-none focus:ring-2 ${
+                  className={`ui-input font-bold ${
                     invalidField === 'diagnosisDate'
-                      ? 'border-rose-500 ring-2 ring-rose-500 focus:ring-rose-500'
-                      : 'border-slate-200 dark:border-slate-700 focus:ring-emerald-500'
+                      ? '!border-rose-500 ring-2 ring-rose-500'
+                      : ''
                   }`}
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                <label className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
                   {isEn ? 'Claim Window (Years)' : '청구 시효(년)'}
                 </label>
                 <select
                   value={claimDeadlineYears}
                   onChange={(e) => setClaimDeadlineYears(Number(e.target.value))}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
+                  className="ui-input font-bold"
                 >
                   <option value={3}>{isEn ? '3 Years (Standard)' : '3년 (실손 표준)'}</option>
                   <option value={2}>{isEn ? '2 Years' : '2년'}</option>
@@ -820,7 +825,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+              <label className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
                 {isEn ? 'Diagnosis / Visit Details *' : '진단명 / 진료 내용 *'}
               </label>
               <input
@@ -833,23 +838,23 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                   if (invalidField === 'diagnosisName') setInvalidField(null);
                 }}
                 placeholder={isEn ? 'e.g., Lumbar sprain, Outpatient migraine visit' : '예: 요추 염좌, 편두통 외래 진료'}
-                className={`w-full p-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 ${
+                className={`ui-input ${
                   invalidField === 'diagnosisName'
-                    ? 'border-rose-500 ring-2 ring-rose-500 focus:ring-rose-500'
-                    : 'border-slate-200 dark:border-slate-700 focus:ring-emerald-500'
+                    ? '!border-rose-500 ring-2 ring-rose-500'
+                    : ''
                 }`}
               />
             </div>
 
             {conditions.length > 0 && (
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                <label className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
                   {isEn ? 'Link Condition (Optional)' : '소속 질병 연결 (선택)'}
                 </label>
                 <select
                   value={linkedConditionId}
                   onChange={(e) => setLinkedConditionId(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium"
+                  className="ui-input font-medium"
                 >
                   <option value="">{isEn ? 'None (Standalone)' : '미지정 (단독 보관)'}</option>
                   {conditions.filter((c) => !c.isArchived).map((c) => (
@@ -861,9 +866,9 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="auto-grid-2">
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                <label className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
                   {isEn ? 'Hospital / Clinic' : '병원명'}
                 </label>
                 <input
@@ -871,11 +876,11 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                   value={hospitalName}
                   onChange={(e) => setHospitalName(e.target.value)}
                   placeholder={isEn ? 'e.g., City Orthopedic Clinic' : '예: OO정형외과'}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                  className="ui-input"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                <label className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
                   {isEn ? 'Amount (KRW)' : '진료비(원)'}
                 </label>
                 <input
@@ -884,7 +889,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                   value={amountKrw}
                   onChange={(e) => setAmountKrw(e.target.value)}
                   placeholder={isEn ? 'e.g., 35000' : '예: 35000'}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                  className="ui-input"
                 />
               </div>
             </div>
@@ -897,7 +902,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
             />
 
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+              <label className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
                 {isEn ? 'Notes' : '메모'}
               </label>
               <textarea
@@ -905,16 +910,16 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder={isEn ? 'Claim checklist or visit notes...' : '청구 서류 확인 사항이나 진료 메모...'}
-                className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                className="ui-input"
               />
             </div>
 
-            {formError && <p className="text-xs font-bold text-rose-500">{formError}</p>}
+            {formError && <p className="text-fluid-meta font-bold text-rose-500">{formError}</p>}
 
             <button
               type="submit"
               disabled={isSaving}
-              className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md disabled:opacity-50"
+              className="ui-btn-primary w-full min-h-[2.875rem]"
             >
               {isSaving
                 ? isEn
@@ -942,7 +947,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-md flex items-center justify-between text-white mb-3 gap-2"
             >
-              <span className="text-xs font-bold truncate">
+              <span className="text-fluid-meta font-bold break-words">
                 {lightboxState.title}
                 {total > 1 ? ` (${lightboxState.index + 1}/${total})` : ''}
               </span>
@@ -950,7 +955,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                 type="button"
                 aria-label={isEn ? 'Close lightbox' : '사진 뷰어 닫기'}
                 onClick={() => setLightboxState(null)}
-                className="p-1.5 rounded-lg hover:bg-white/10"
+                className="p-1.5 rounded-lg hover:bg-white/10 shrink-0"
               >
                 <X size={20} />
               </button>
@@ -967,8 +972,8 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
                 />
               ) : (
                 <div className="flex flex-col items-center gap-2 text-slate-300 py-12">
-                  <Shield size={28} className="animate-pulse text-teal-400" />
-                  <span className="text-xs font-semibold">
+                  <Shield size={28} className="animate-pulse text-semantic-accent" />
+                  <span className="text-fluid-meta font-semibold">
                     {isEn ? 'Decrypting photo...' : '사진 복호화 중...'}
                   </span>
                 </div>
@@ -1010,6 +1015,18 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
 
       {deleteAuthModal}
     </div>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <PageShell
+      title={isEn ? 'Diagnostic & Insurance Vault' : '진단·실손 보관함'}
+      subtitle={isEn ? 'Encrypted Document Vault · Claim Deadlines' : '암호화 사진 보관 · 실손 마감 D-day'}
+      headerActions={addRecordBtn}
+    >
+      {content}
+    </PageShell>
   );
 };
 

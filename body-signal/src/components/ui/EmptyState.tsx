@@ -30,10 +30,12 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
           {icon}
         </div>
       )}
-      <div className="space-y-1 max-w-xs">
-        <p className="text-sm font-bold text-slate-800 dark:text-slate-100">{title}</p>
+      <div className="space-y-1 max-w-xs w-full">
+        <p className="text-fluid-body font-bold text-slate-800 dark:text-slate-100">{title}</p>
         {description && (
-          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{description}</p>
+          <p className="text-fluid-meta text-slate-500 dark:text-slate-400 leading-relaxed">
+            {description}
+          </p>
         )}
       </div>
       {action && <div className="pt-1">{action}</div>}

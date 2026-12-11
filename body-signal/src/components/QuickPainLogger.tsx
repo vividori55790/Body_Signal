@@ -12,6 +12,7 @@ import {
 import { MedicationPreset, UNASSIGNED_CONDITION_ID } from '../types/health';
 import { AddMedicationInline } from './AddMedicationInline';
 import { PainLevelSelector } from './PainLevelSelector';
+import { SurfaceCard } from './ui';
 
 const QUICK_BODY_PARTS = [
   '허리/요통',
@@ -186,23 +187,23 @@ export const QuickPainLogger: React.FC<{ onSaved?: () => void }> = ({ onSaved })
   };
 
   return (
-    <div className="rounded-2xl border-2 border-emerald-500/30 dark:border-emerald-500/30 bg-gradient-to-b from-white to-slate-50 dark:from-slate-900 dark:to-slate-950 p-4 shadow-sm space-y-3.5">
+    <SurfaceCard variant="elevated" accentBorder className="space-y-3.5">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500 dark:text-amber-400">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500 dark:text-amber-400">
             <Zap size={16} className="fill-amber-400 text-amber-500" />
           </span>
-          <div>
-            <h3 className="font-bold text-xs text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-bold text-fluid-body text-slate-800 dark:text-slate-100">
               {isEn ? '3-Second Quick Pain Log' : '3초 퀵 통증 기록 (간편 모드)'}
             </h3>
-            <p className="text-[10px] text-slate-400">
+            <p className="text-fluid-meta text-slate-500 dark:text-slate-400">
               {isEn ? 'Save immediately in 3 taps without leaving Home' : '화면 이동 없이 3번의 탭으로 즉시 저장'}
             </p>
           </div>
         </div>
-        <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800/50">
+        <span className="ui-badge bg-semantic-accent-soft border border-semantic-accent shrink-0">
           {isEn ? '3 Taps' : '터치 3번으로 끝'}
         </span>
       </div>
@@ -210,14 +211,14 @@ export const QuickPainLogger: React.FC<{ onSaved?: () => void }> = ({ onSaved })
       {/* Step 0 (Optional): Target Condition Selection */}
       {activeConditions.length > 0 && (
         <div className="space-y-1">
-          <label className="block text-[10px] font-bold text-slate-400 uppercase">
+          <label className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase">
             {t('quickConditionStep')}
           </label>
           <select
             aria-label={t('quickConditionStep')}
             value={selectedConditionId}
             onChange={(e) => handleSelectCondition(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200"
+            className="ui-input font-bold"
           >
             {activeConditions.map((c) => (
               <option key={c.id} value={c.id}>
@@ -241,7 +242,7 @@ export const QuickPainLogger: React.FC<{ onSaved?: () => void }> = ({ onSaved })
 
       {/* Step 2: Body Part Quick Chips */}
       <div className="space-y-1.5">
-        <span className="block text-[10px] font-bold text-slate-400 uppercase">
+        <span className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase">
           {isEn ? '2. Affected Area (1-Tap)' : '2. 아픈 부위 선택 (1-탭)'}
         </span>
         <div className="flex flex-wrap gap-1.5">
@@ -252,11 +253,7 @@ export const QuickPainLogger: React.FC<{ onSaved?: () => void }> = ({ onSaved })
                 key={part}
                 type="button"
                 onClick={() => handleSelectPart(part)}
-                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                  isSelected
-                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20 ring-1 ring-emerald-300 scale-102'
-                    : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-750 active:scale-95'
-                }`}
+                className={`ui-pill min-h-[2.25rem] ${isSelected ? 'ui-pill-active' : ''}`}
               >
                 {isEn ? BODY_PART_EN_MAP[part] || part : part}
               </button>
@@ -267,7 +264,7 @@ export const QuickPainLogger: React.FC<{ onSaved?: () => void }> = ({ onSaved })
 
       {/* Step 3: Quick Medication Chip (Optional) */}
       <div className="space-y-1.5">
-        <span className="block text-[10px] font-bold text-slate-400 uppercase">
+        <span className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase">
           {isEn ? '3. Medication Taken (Optional)' : '3. 복약 여부 (선택)'}
         </span>
         <div className="flex flex-wrap gap-1.5">
@@ -281,12 +278,12 @@ export const QuickPainLogger: React.FC<{ onSaved?: () => void }> = ({ onSaved })
                 key={item.id || item.label}
                 type="button"
                 onClick={() => handleToggleMed(item.label, item.id)}
-                className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all break-words ${
+                className={`ui-pill min-h-[2rem] ${
                   isSelected
-                    ? 'bg-blue-600 text-white shadow-sm ring-1 ring-blue-300'
+                    ? 'ui-pill-active'
                     : item.isConditionLinked
-                    ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800/70 active:scale-95'
-                    : 'bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/60 active:scale-95'
+                    ? 'bg-semantic-accent-soft border-semantic-accent'
+                    : ''
                 }`}
               >
                 {displayMed} {isSelected && '✓'}
@@ -299,7 +296,7 @@ export const QuickPainLogger: React.FC<{ onSaved?: () => void }> = ({ onSaved })
               triggerHaptic();
               setShowAddMed(true);
             }}
-            className="min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-dashed border-emerald-300 dark:border-emerald-700 active:scale-95 flex items-center gap-1"
+            className="ui-pill min-h-[2rem] border-dashed border-semantic-accent text-semantic-accent"
           >
             <Plus size={12} /> {isEn ? 'Add Med' : '+ 약 추가'}
           </button>
@@ -322,11 +319,7 @@ export const QuickPainLogger: React.FC<{ onSaved?: () => void }> = ({ onSaved })
         type="button"
         disabled={isSubmitting}
         onClick={handleQuickSave}
-        className={`w-full min-h-[48px] py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all select-none disabled:opacity-50 ${
-          justSaved
-            ? 'bg-emerald-500 text-white scale-98 shadow-emerald-500/30'
-            : 'bg-emerald-600 hover:bg-emerald-500 active:scale-98 text-white shadow-emerald-600/20'
-        }`}
+        className="ui-btn-primary w-full min-h-[3rem] py-3 select-none"
       >
         {justSaved ? (
           <>
@@ -335,14 +328,16 @@ export const QuickPainLogger: React.FC<{ onSaved?: () => void }> = ({ onSaved })
           </>
         ) : (
           <>
-            <Zap size={16} className="fill-current" />
-            {isEn
-              ? `[NRS ${selectedIntensity} • ${BODY_PART_EN_MAP[selectedPart] || selectedPart}] Save Quickly`
-              : `[NRS ${selectedIntensity} • ${selectedPart}] 3초 바로 기록하기`}
+            <Zap size={16} className="fill-current shrink-0" />
+            <span>
+              {isEn
+                ? `[NRS ${selectedIntensity} • ${BODY_PART_EN_MAP[selectedPart] || selectedPart}] Save Quickly`
+                : `[NRS ${selectedIntensity} • ${selectedPart}] 3초 바로 기록하기`}
+            </span>
           </>
         )}
       </button>
-    </div>
+    </SurfaceCard>
   );
 };
 

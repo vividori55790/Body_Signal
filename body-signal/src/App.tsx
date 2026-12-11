@@ -22,7 +22,19 @@ import { AcutePainProvider } from './context/AcutePainContext';
 import DeepLinkHandler from './components/DeepLinkHandler';
 import { BackButtonHandler, LockedBackButtonHandler } from './components/BackButtonHandler';
 
-const SPLASH_DURATION_MS = 1050;
+const UNLOCKED_SPLASH_MS = 720;
+
+function readInitialLockAnimationPreference(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return false;
+    }
+    return window.localStorage?.getItem('bignal_ui_lock_anim') !== '0';
+  } catch {
+    return true;
+  }
+}
 
 const AppContent: React.FC = () => {
   const {
@@ -38,17 +50,30 @@ const AppContent: React.FC = () => {
   } = useAuth();
   const { settings, resolvedLanguage, isSettingsLoaded, acceptDisclaimer, t } = useSettings();
   const isEn = resolvedLanguage === 'en';
-  const [showIntroLogo, setShowIntroLogo] = useState(true);
+  const [lockAnimEnabledOnBoot] = useState<boolean>(() => readInitialLockAnimationPreference());
+  const [showIntroLogo, setShowIntroLogo] = useState<boolean>(false);
   const [pendingOnboardingPin, setPendingOnboardingPin] = useState<string | null>(null);
   const [biometricPromptError, setBiometricPromptError] = useState('');
   const [isEnablingBiometric, setIsEnablingBiometric] = useState(false);
 
+  const effectiveLockAnimation =
+    (isSettingsLoaded ? settings.lockScreenAnimationEnabled !== false : lockAnimEnabledOnBoot) &&
+    !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    if (!showIntroLogo || !isAuthReady) return;
+    // When locked, hand off immediately to LockScreen so ONE single emblem performs the continuous morph.
+    if (!isUnlocked || !effectiveLockAnimation) {
       setShowIntroLogo(false);
-    }, SPLASH_DURATION_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
+      return;
+    }
+    const doneTimer = window.setTimeout(() => {
+      setShowIntroLogo(false);
+    }, UNLOCKED_SPLASH_MS);
+    return () => {
+      window.clearTimeout(doneTimer);
+    };
+  }, [showIntroLogo, isAuthReady, isUnlocked, effectiveLockAnimation]);
 
   if (!isAuthReady) {
     return (
@@ -101,7 +126,7 @@ const AppContent: React.FC = () => {
     return (
       <>
         <LockedBackButtonHandler />
-        <LockScreen />
+        <LockScreen introSplash={effectiveLockAnimation} />
       </>
     );
   }

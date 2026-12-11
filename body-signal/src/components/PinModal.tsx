@@ -180,11 +180,11 @@ export const PinModal: React.FC<PinModalProps> = ({
 
       {/* Lock Icon & Title */}
       <div className="mb-6 text-center text-white">
-        <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border border-slate-700 bg-slate-900 shadow-lg">
-          <Lock size={30} className="text-emerald-400" />
+        <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-3xl lock-emblem-glass">
+          <Lock size={30} className="text-semantic-accent" />
         </div>
-        <h2 id="pin-modal-title" className="text-xl font-bold tracking-wider">{displayTitle}</h2>
-        <p className="mt-1 text-xs text-slate-400">{displaySubtitle}</p>
+        <h2 id="pin-modal-title" className="text-fluid-title font-bold tracking-wider">{displayTitle}</h2>
+        <p className="mt-1 text-fluid-meta text-slate-300">{displaySubtitle}</p>
       </div>
 
       {/* Dots Indicator */}
@@ -232,7 +232,7 @@ export const PinModal: React.FC<PinModalProps> = ({
       <div
         role="group"
         aria-label={isEn ? 'PIN Keypad' : 'PIN 입력 키패드'}
-        className="grid grid-cols-3 gap-y-4 gap-x-6 w-full max-w-[320px] sm:max-w-[340px] place-items-center text-white mb-6"
+        className="grid grid-cols-3 gap-y-3.5 gap-x-5 w-full max-w-[310px] sm:max-w-[330px] place-items-center text-white mb-6"
       >
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
           <button
@@ -241,20 +241,20 @@ export const PinModal: React.FC<PinModalProps> = ({
             aria-label={isEn ? `Digit ${num}` : `숫자 ${num}`}
             disabled={lockoutRemainingMs > 0}
             onClick={() => handleDigit(num)}
-            className="flex h-16 w-16 sm:h-20 sm:w-20 min-w-[64px] min-h-[64px] max-w-[80px] max-h-[80px] aspect-square items-center justify-center rounded-full bg-slate-900/90 border border-slate-800 text-2xl sm:text-3xl font-bold text-slate-100 shadow-lg transition-all duration-150 hover:bg-slate-800/80 hover:border-slate-700 active:scale-90 active:bg-emerald-500/25 active:border-emerald-400/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-30 disabled:pointer-events-none"
+            className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-[clamp(1.4rem,5.5vw,1.875rem)] font-bold text-slate-100 transition-all duration-150 active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-30 disabled:pointer-events-none"
           >
             {num}
           </button>
         ))}
 
-        <div className="h-16 w-16 sm:h-20 sm:w-20 min-w-[64px] min-h-[64px]" />
+        <div className="h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)]" />
 
         <button
           type="button"
           aria-label={isEn ? 'Digit 0' : '숫자 0'}
           disabled={lockoutRemainingMs > 0}
           onClick={() => handleDigit('0')}
-          className="flex h-16 w-16 sm:h-20 sm:w-20 min-w-[64px] min-h-[64px] max-w-[80px] max-h-[80px] aspect-square items-center justify-center rounded-full bg-slate-900/90 border border-slate-800 text-2xl sm:text-3xl font-bold text-slate-100 shadow-lg transition-all duration-150 hover:bg-slate-800/80 hover:border-slate-700 active:scale-90 active:bg-emerald-500/25 active:border-emerald-400/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-30 disabled:pointer-events-none"
+          className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-[clamp(1.4rem,5.5vw,1.875rem)] font-bold text-slate-100 transition-all duration-150 active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-30 disabled:pointer-events-none"
         >
           0
         </button>
@@ -263,9 +263,9 @@ export const PinModal: React.FC<PinModalProps> = ({
           type="button"
           aria-label={isEn ? 'Backspace' : '한 글자 지우기'}
           onClick={handleDelete}
-          className="flex h-16 w-16 sm:h-20 sm:w-20 min-w-[64px] min-h-[64px] max-w-[80px] max-h-[80px] aspect-square items-center justify-center rounded-full text-slate-400 transition-all duration-150 hover:text-slate-200 hover:bg-slate-900/60 active:scale-90 active:text-rose-400 active:bg-rose-500/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+          className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-slate-300 transition-all duration-150 hover:text-white active:scale-90 active:text-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
         >
-          <Delete size={28} />
+          <Delete size={26} />
         </button>
       </div>
     </div>
