@@ -8,7 +8,6 @@ import {
   HealthDataPayload,
   HealthDataPayloadSchema,
   ClinicalBriefing,
-  InputSource,
   RevisionReason,
   UserSettings,
   UserSettingsSchema,
@@ -49,7 +48,7 @@ import {
   updateDiagnosticRecordCommand,
   updateLogCommand,
 } from '../domain/commands';
-import { HealthDomainState } from '../domain/commandTypes';
+import { HealthDomainState, SaveEntryCommandInput } from '../domain/commandTypes';
 import { getActiveDiagnostics, getActiveLogsSorted } from '../domain/helpers';
 import { useAuth } from './AuthContext';
 import { useOptionalToast } from './ToastContext';
@@ -61,39 +60,7 @@ interface HealthContextValue {
   diaryEntries: DiaryEntry[];
   diagnosticRecords: DiagnosticRecord[];
   isLoading: boolean;
-  saveEntry: (payload: {
-    isNewCondition: boolean;
-    isUnassigned?: boolean;
-    skipPainLog?: boolean;
-    inputSource?: InputSource;
-    conditionData: { id?: string; label?: string; bodyPart?: string; onsetDate?: string };
-    logData: {
-      date: string;
-      intensity: number;
-      medication?: string;
-      medicationIds?: string[];
-      medTakenAt?: string;
-      notes?: string;
-      bodyPartOverride?: string;
-      painQuality?: string[];
-      radiation?: string;
-      painTiming?: 'morning' | 'afternoon' | 'evening' | 'night' | 'constant' | 'intermittent';
-      triggers?: string[];
-      reliefFactors?: string[];
-      redFlags?: string[];
-      postMedIntensity?: number;
-    };
-    diagnosticData?: {
-      diagnosisDate: string;
-      diagnosisName: string;
-      hospitalName?: string;
-      department?: string;
-      amountKrw?: number;
-      notes?: string;
-      photoIds?: string[];
-      claimDeadlineYears?: number;
-    };
-  }) => Promise<boolean>;
+  saveEntry: (payload: SaveEntryCommandInput) => Promise<boolean>;
   assignLogsToCondition: (
     logIds: string[],
     target: {
@@ -250,39 +217,7 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  const saveEntry = async (payload: {
-    isNewCondition: boolean;
-    isUnassigned?: boolean;
-    skipPainLog?: boolean;
-    inputSource?: InputSource;
-    conditionData: { id?: string; label?: string; bodyPart?: string; onsetDate?: string };
-    logData: {
-      date: string;
-      intensity: number;
-      medication?: string;
-      medicationIds?: string[];
-      medTakenAt?: string;
-      notes?: string;
-      bodyPartOverride?: string;
-      painQuality?: string[];
-      radiation?: string;
-      painTiming?: 'morning' | 'afternoon' | 'evening' | 'night' | 'constant' | 'intermittent';
-      triggers?: string[];
-      reliefFactors?: string[];
-      redFlags?: string[];
-      postMedIntensity?: number;
-    };
-    diagnosticData?: {
-      diagnosisDate: string;
-      diagnosisName: string;
-      hospitalName?: string;
-      department?: string;
-      amountKrw?: number;
-      notes?: string;
-      photoIds?: string[];
-      claimDeadlineYears?: number;
-    };
-  }): Promise<boolean> => {
+  const saveEntry = async (payload: SaveEntryCommandInput): Promise<boolean> => {
     const result = await createEntryCommand(getDomainState(), payload);
     if (!result.ok) {
       toast?.showToast(result.message, { variant: 'error' });

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  ArrowLeft,
   Save,
   AlertCircle,
   AlertTriangle,
@@ -8,17 +7,35 @@ import {
   FileCheck2,
   ChevronDown,
   ChevronUp,
+  Stethoscope,
 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useHealth } from '../context/HealthContext';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
+import { useToast } from '../context/ToastContext';
 import { getErrorMessage } from '../utils/errors';
-import { UNASSIGNED_CONDITION_ID, MedicationPreset } from '../types/health';
+import {
+  ConditionDomain,
+  DiagnosticRecordType,
+  MedicationPreset,
+  TrackingMode,
+  UNASSIGNED_CONDITION_ID,
+} from '../types/health';
+import {
+  NON_PAIN_SYMPTOM_CATEGORIES,
+  joinMedicationTokens,
+  resolveEntryFormDraft,
+  splitMedicationString,
+} from '../types/draft';
 import BodyMap, { parseMultiRegionParts, formatMultiRegionParts } from '../components/BodyMap';
 import DefaultClosedSuggestion from '../components/DefaultClosedSuggestion';
 import { triggerHaptic } from '../utils/native';
-import { formatMedicationPreset, prioritizeConditionMedications } from '../utils/medication';
+import {
+  formatMedicationPreset,
+  isMedicationLinkedToCondition,
+  prioritizeConditionMedications,
+} from '../utils/medication';
 import {
   compressAndStripExif,
   encryptDraftPhotos,
@@ -31,6 +48,8 @@ import { PQRST_CATALOG, getPqrstLabel, resolvePqrstCode } from '../utils/clinica
 import AddMedicationInline from '../components/AddMedicationInline';
 import PainLevelSelector from '../components/PainLevelSelector';
 import PhotoAttachmentField from '../components/PhotoAttachmentField';
+import TokenChipInput, { TokenSuggestion } from '../components/TokenChipInput';
+import { PageShell, SurfaceCard } from '../components/ui';
 
 const PAIN_QUALITIES = PQRST_CATALOG.quality.map((item) => item.ko);
 const RADIATIONS = PQRST_CATALOG.radiation.map((item) => item.ko);
@@ -41,7 +60,8 @@ const RED_FLAGS = PQRST_CATALOG.redFlags.map((item) => item.ko);
 export const EntryFormPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { conditions, logs, diagnosticRecords, saveEntry, updateLog, updateDiagnosticRecord } = useHealth();
+  const { conditions, logs, diagnosticRecords, saveEntry, updateLog, updateDiagnosticRecord } =
+    useHealth();
   const { activeSessionPin } = useAuth();
   const {
     settings,
@@ -51,7 +71,9 @@ export const EntryFormPage: React.FC = () => {
     recordCollapsibleDismissal,
     adjustMedicationStock,
   } = useSettings();
+  const { showToast } = useToast();
   const isEn = resolvedLanguage === 'en';
+
   const labelOf = (val: string) => {
     for (const cat of ['quality', 'radiation', 'triggers', 'reliefFactors', 'redFlags'] as const) {
       const code = resolvePqrstCode(cat, val);
@@ -62,23 +84,27 @@ export const EntryFormPage: React.FC = () => {
     return val;
   };
 
-  const navState = location.state as {
-    selectedConditionId?: string;
-    includeDiagnostic?: boolean;
-    editDiagnosticId?: string;
-    editLogId?: string;
-  } | null;
+  // Standardized AI-Ready initialDraft + legacy location.state?.selectedConditionId compatibility
+  const initialDraft = useMemo(() => resolveEntryFormDraft(location.state), [location.state]);
+  const preselectedConditionId =
+    initialDraft.selectedConditionId ||
+    (location.state as { selectedConditionId?: string } | null)?.selectedConditionId;
 
-  const editingDiagnostic = navState?.editDiagnosticId
-    ? diagnosticRecords.find((d) => d.id === navState.editDiagnosticId)
+  const editingDiagnostic = initialDraft.editDiagnosticId
+    ? diagnosticRecords.find((d) => d.id === initialDraft.editDiagnosticId)
     : undefined;
   const editingLog =
-    !editingDiagnostic && navState?.editLogId ? logs.find((l) => l.id === navState.editLogId) : undefined;
+    !editingDiagnostic && initialDraft.editLogId
+      ? logs.find((l) => l.id === initialDraft.editLogId)
+      : undefined;
   const isEditingDiagnostic = Boolean(editingDiagnostic);
   const isEditingLog = Boolean(editingLog);
 
   const activeConditions = conditions.filter((c) => !c.isArchived);
-  const initialIncludeDiagnostic = Boolean(navState?.includeDiagnostic) || isEditingDiagnostic;
+  const initialIncludeDiagnostic =
+    Boolean(initialDraft.includeDiagnostic) || Boolean(initialDraft.diagnostic) || isEditingDiagnostic;
+  const initialDiagnosticOnly =
+    Boolean(initialDraft.diagnosticOnly) || isEditingDiagnostic || Boolean(initialDraft.includeDiagnostic && !initialDraft.log);
 
   // Mode: existing vs unassigned (unknown cause) vs new
   const [mode, setMode] = useState<'existing' | 'unassigned' | 'new'>(() => {
@@ -88,20 +114,31 @@ export const EntryFormPage: React.FC = () => {
     if (editingLog) {
       return editingLog.conditionId === UNASSIGNED_CONDITION_ID ? 'unassigned' : 'existing';
     }
-    if (navState?.selectedConditionId) return 'existing';
+    if (initialDraft.mode) return initialDraft.mode;
+    if (preselectedConditionId) return 'existing';
     return activeConditions.length === 0 ? 'unassigned' : 'existing';
   });
   const [selectedConditionId, setSelectedConditionId] = useState<string>(() => {
     if (editingDiagnostic?.conditionId) return editingDiagnostic.conditionId;
     if (editingLog && editingLog.conditionId !== UNASSIGNED_CONDITION_ID) return editingLog.conditionId;
-    return navState?.selectedConditionId || activeConditions[0]?.id || '';
+    return preselectedConditionId || activeConditions[0]?.id || '';
   });
-  const [unassignedBodyPart, setUnassignedBodyPart] = useState(() => editingLog?.bodyPartOverride || '');
+  const [unassignedBodyPart, setUnassignedBodyPart] = useState(
+    () => editingLog?.bodyPartOverride || initialDraft.log?.bodyPartOverride || ''
+  );
 
-  // New Condition Fields
-  const [newLabel, setNewLabel] = useState('');
-  const [newBodyPart, setNewBodyPart] = useState('');
-  const [newOnsetDate, setNewOnsetDate] = useState(() => toLocalYmd(new Date()));
+  // New Condition Fields (including non-pain domain & tracking mode)
+  const [newLabel, setNewLabel] = useState(() => initialDraft.condition?.label || '');
+  const [newBodyPart, setNewBodyPart] = useState(() => initialDraft.condition?.bodyPart || '');
+  const [newOnsetDate, setNewOnsetDate] = useState(
+    () => initialDraft.condition?.onsetDate || toLocalYmd(new Date())
+  );
+  const [newDomain, setNewDomain] = useState<ConditionDomain>(
+    () => initialDraft.condition?.domain || 'physical'
+  );
+  const [newTrackingMode, setNewTrackingMode] = useState<TrackingMode>(
+    () => initialDraft.condition?.trackingMode || 'pain'
+  );
   const [showBodyMap, setShowBodyMap] = useState(settings.defaultBodyMapOpen ?? true);
   const [usedBodyMap, setUsedBodyMap] = useState(false);
   const [showBodyMapPrompt, setShowBodyMapPrompt] = useState(false);
@@ -109,6 +146,29 @@ export const EntryFormPage: React.FC = () => {
   useEffect(() => {
     setShowBodyMap(settings.defaultBodyMapOpen ?? true);
   }, [settings.defaultBodyMapOpen]);
+
+  const selectedCondition = useMemo(
+    () => (mode === 'existing' ? activeConditions.find((c) => c.id === selectedConditionId) : undefined),
+    [activeConditions, mode, selectedConditionId]
+  );
+
+  const effectiveTrackingMode: TrackingMode = useMemo(() => {
+    if (mode === 'new') return newTrackingMode;
+    if (selectedCondition?.trackingMode) return selectedCondition.trackingMode;
+    if (selectedCondition?.domain === 'mental' || selectedCondition?.domain === 'systemic') {
+      return 'symptom_burden';
+    }
+    if (editingLog?.symptomCategory || initialDraft.log?.symptomCategory) {
+      return 'symptom_burden';
+    }
+    return 'pain';
+  }, [
+    mode,
+    newTrackingMode,
+    selectedCondition,
+    editingLog?.symptomCategory,
+    initialDraft.log?.symptomCategory,
+  ]);
 
   const markBodyMapUsed = () => {
     if (!usedBodyMap) {
@@ -146,17 +206,41 @@ export const EntryFormPage: React.FC = () => {
   };
 
   // Clinical Observation Fields
-  const [date, setDate] = useState(() =>
-    editingLog ? toLocalDateTimeInput(editingLog.date) : toLocalDateTimeInput(new Date())
+  const [date, setDate] = useState(() => {
+    if (editingLog) return toLocalDateTimeInput(editingLog.date);
+    if (initialDraft.log?.date) return toLocalDateTimeInput(initialDraft.log.date);
+    return toLocalDateTimeInput(new Date());
+  });
+  const [intensity, setIntensity] = useState<number>(
+    () => editingLog?.intensity ?? initialDraft.log?.intensity ?? 5
   );
-  const [intensity, setIntensity] = useState<number>(() => (editingLog ? editingLog.intensity : 5));
-  const [medication, setMedication] = useState(() => editingLog?.medication || '');
-  const [selectedMedIds, setSelectedMedIds] = useState<string[]>(() => editingLog?.medicationIds || []);
+  const [medicationTokens, setMedicationTokens] = useState<string[]>(() => {
+    if (editingLog?.medication) return splitMedicationString(editingLog.medication);
+    if (initialDraft.log?.medicationTokens?.length) return initialDraft.log.medicationTokens;
+    if (initialDraft.log?.medication) return splitMedicationString(initialDraft.log.medication);
+    return [];
+  });
+  const [selectedMedIds, setSelectedMedIds] = useState<string[]>(
+    () => editingLog?.medicationIds || initialDraft.log?.medicationIds || []
+  );
   const [showAddMed, setShowAddMed] = useState(false);
-  const [notes, setNotes] = useState(() => editingDiagnostic?.notes || editingLog?.notes || '');
+  const [notes, setNotes] = useState(
+    () =>
+      editingDiagnostic?.notes ||
+      editingLog?.notes ||
+      initialDraft.diagnostic?.notes ||
+      initialDraft.log?.notes ||
+      ''
+  );
   const [error, setError] = useState('');
   const [invalidField, setInvalidField] = useState<
-    'selectedCondition' | 'unassignedBodyPart' | 'newLabel' | 'newBodyPart' | 'newOnsetDate' | 'diagnosisName' | null
+    | 'selectedCondition'
+    | 'unassignedBodyPart'
+    | 'newLabel'
+    | 'newBodyPart'
+    | 'newOnsetDate'
+    | 'diagnosisName'
+    | null
   >(null);
 
   const selectedConditionRef = useRef<HTMLSelectElement>(null);
@@ -167,27 +251,75 @@ export const EntryFormPage: React.FC = () => {
   const diagnosisNameRef = useRef<HTMLInputElement>(null);
   const invalidHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Clinical PQRST & Red Flag States
-  const [selectedQualities, setSelectedQualities] = useState<string[]>(() => editingLog?.painQuality || []);
-  const [selectedRadiation, setSelectedRadiation] = useState<string>(() => editingLog?.radiation || '');
-  const [selectedTriggers, setSelectedTriggers] = useState<string[]>(() => editingLog?.triggers || []);
-  const [selectedReliefs, setSelectedReliefs] = useState<string[]>(() => editingLog?.reliefFactors || []);
-  const [selectedRedFlags, setSelectedRedFlags] = useState<string[]>(() => editingLog?.redFlags || []);
+  // Staged Symptom Details (Pain PQRST + Non-Pain Diversified Symptoms)
+  const [symptomCategory, setSymptomCategory] = useState<string>(
+    () => editingLog?.symptomCategory || initialDraft.log?.symptomCategory || ''
+  );
+  const [followUpSymptomCodes, setFollowUpSymptomCodes] = useState<string[]>(
+    () => editingLog?.followUpSymptomCodes || initialDraft.log?.followUpSymptomCodes || []
+  );
+  const [selectedQualities, setSelectedQualities] = useState<string[]>(
+    () => editingLog?.painQuality || initialDraft.log?.painQuality || []
+  );
+  const [selectedRadiation, setSelectedRadiation] = useState<string>(
+    () => editingLog?.radiation || initialDraft.log?.radiation || ''
+  );
+  const [selectedTriggers, setSelectedTriggers] = useState<string[]>(
+    () => editingLog?.triggers || initialDraft.log?.triggers || []
+  );
+  const [selectedReliefs, setSelectedReliefs] = useState<string[]>(
+    () => editingLog?.reliefFactors || initialDraft.log?.reliefFactors || []
+  );
+  const [selectedRedFlags, setSelectedRedFlags] = useState<string[]>(
+    () => editingLog?.redFlags || initialDraft.log?.redFlags || []
+  );
+  const [showAdvancedDetails, setShowAdvancedDetails] = useState<boolean>(() =>
+    Boolean(
+      editingLog?.radiation ||
+        editingLog?.triggers?.length ||
+        editingLog?.reliefFactors?.length ||
+        editingLog?.redFlags?.length ||
+        initialDraft.log?.radiation ||
+        initialDraft.log?.triggers?.length ||
+        initialDraft.log?.reliefFactors?.length ||
+        initialDraft.log?.redFlags?.length
+    )
+  );
 
-  // Integrated Diagnostic / Visit / Checkup Section (Optional, or standalone when diagnosticOnly is enabled)
+  // Integrated Diagnostic / Visit / Checkup Section (with recordType & consultNotes)
   const [includeDiagnostic, setIncludeDiagnostic] = useState(initialIncludeDiagnostic);
-  const [diagnosticOnly, setDiagnosticOnly] = useState(initialIncludeDiagnostic);
-  const [diagnosisDate, setDiagnosisDate] = useState(() =>
-    editingDiagnostic?.diagnosisDate || toLocalYmd(new Date())
+  const [diagnosticOnly, setDiagnosticOnly] = useState(initialDiagnosticOnly);
+  const [recordType, setRecordType] = useState<DiagnosticRecordType>(
+    () => editingDiagnostic?.recordType || initialDraft.diagnostic?.recordType || 'diagnosis'
   );
-  const [diagnosisName, setDiagnosisName] = useState(() => editingDiagnostic?.diagnosisName || '');
-  const [hospitalName, setHospitalName] = useState(() => editingDiagnostic?.hospitalName || '');
-  const [department, setDepartment] = useState(() => editingDiagnostic?.department || '');
-  const [amountKrw, setAmountKrw] = useState(() =>
-    editingDiagnostic?.amountKrw !== undefined ? String(editingDiagnostic.amountKrw) : ''
+  const [diagnosisDate, setDiagnosisDate] = useState(
+    () => editingDiagnostic?.diagnosisDate || initialDraft.diagnostic?.diagnosisDate || toLocalYmd(new Date())
   );
-  const [claimDeadlineYears, setClaimDeadlineYears] = useState(() => editingDiagnostic?.claimDeadlineYears || 3);
-  const [draftPhotos, setDraftPhotos] = useState<string[]>([]);
+  const [diagnosisName, setDiagnosisName] = useState(
+    () => editingDiagnostic?.diagnosisName || initialDraft.diagnostic?.diagnosisName || ''
+  );
+  const [hospitalName, setHospitalName] = useState(
+    () => editingDiagnostic?.hospitalName || initialDraft.diagnostic?.hospitalName || ''
+  );
+  const [department, setDepartment] = useState(
+    () => editingDiagnostic?.department || initialDraft.diagnostic?.department || ''
+  );
+  const [amountKrw, setAmountKrw] = useState(() => {
+    if (editingDiagnostic?.amountKrw !== undefined) return String(editingDiagnostic.amountKrw);
+    if (initialDraft.diagnostic?.amountKrw !== undefined) {
+      return String(initialDraft.diagnostic.amountKrw);
+    }
+    return '';
+  });
+  const [consultNotes, setConsultNotes] = useState(
+    () => editingDiagnostic?.consultNotes || initialDraft.diagnostic?.consultNotes || ''
+  );
+  const [claimDeadlineYears, setClaimDeadlineYears] = useState(
+    () => editingDiagnostic?.claimDeadlineYears || initialDraft.diagnostic?.claimDeadlineYears || 3
+  );
+  const [draftPhotos, setDraftPhotos] = useState<string[]>(
+    () => initialDraft.diagnostic?.photoDrafts || []
+  );
   const existingPhotoIdsByDataUrlRef = useRef<Map<string, string[]>>(new Map());
   const undecryptedPhotoIdsRef = useRef<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -242,8 +374,17 @@ export const EntryFormPage: React.FC = () => {
 
   const handleToggleQuality = (q: string) => {
     triggerHaptic();
-    setSelectedQualities((prev) =>
-      prev.includes(q) ? prev.filter((item) => item !== q) : [...prev, q]
+    setSelectedQualities((prev) => {
+      const next = prev.includes(q) ? prev.filter((item) => item !== q) : [...prev, q];
+      if (next.length > 0) setShowAdvancedDetails(true);
+      return next;
+    });
+  };
+
+  const handleToggleFollowUpCode = (code: string) => {
+    triggerHaptic();
+    setFollowUpSymptomCodes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
     );
   };
 
@@ -273,19 +414,31 @@ export const EntryFormPage: React.FC = () => {
     );
   };
 
-  const handleAddMedPreset = (name: string, presetId?: string) => {
-    triggerHaptic();
-    setMedication((prev) => (prev ? `${prev}, ${name}` : name));
-    if (presetId) {
-      setSelectedMedIds((prev) => (prev.includes(presetId) ? prev : [...prev, presetId]));
-    }
-  };
-
-  const activeMedScopeConditionId =
-    mode === 'existing' ? selectedConditionId : undefined;
+  const activeMedScopeConditionId = mode === 'existing' ? selectedConditionId : undefined;
   const prioritizedMedPresets = useMemo(
     () => prioritizeConditionMedications(settings.medicationPresets, activeMedScopeConditionId),
     [settings.medicationPresets, activeMedScopeConditionId]
+  );
+
+  const medSuggestions: TokenSuggestion[] = useMemo(
+    () =>
+      prioritizedMedPresets.map((preset) => ({
+        id: preset.id,
+        label: formatMedicationPreset(preset, resolvedLanguage),
+        highlighted:
+          Boolean(activeMedScopeConditionId) &&
+          isMedicationLinkedToCondition(preset, activeMedScopeConditionId),
+        badge:
+          typeof preset.remainingCount === 'number'
+            ? `${preset.remainingCount}${preset.unit || ''}`
+            : undefined,
+      })),
+    [prioritizedMedPresets, resolvedLanguage, activeMedScopeConditionId]
+  );
+
+  const activeNonPainCategory = useMemo(
+    () => NON_PAIN_SYMPTOM_CATEGORIES.find((cat) => cat.code === symptomCategory),
+    [symptomCategory]
   );
 
   const flagInvalidField = (
@@ -354,7 +507,14 @@ export const EntryFormPage: React.FC = () => {
     const hasDiagnosticInput =
       includeDiagnostic ||
       diagnosticOnly ||
-      Boolean(diagnosisName.trim() || hospitalName.trim() || department.trim() || amountKrw.trim() || draftPhotos.length > 0);
+      Boolean(
+        diagnosisName.trim() ||
+          hospitalName.trim() ||
+          department.trim() ||
+          amountKrw.trim() ||
+          consultNotes.trim() ||
+          draftPhotos.length > 0
+      );
 
     if (hasDiagnosticInput && !diagnosisName.trim()) {
       setIncludeDiagnostic(true);
@@ -372,12 +532,14 @@ export const EntryFormPage: React.FC = () => {
 
     setIsSubmitting(true);
     let createdPhotoIds: string[] = [];
+    const medication = joinMedicationTokens(medicationTokens);
+
     try {
       const parsedAmount = amountKrw.trim() ? Number(amountKrw.replace(/,/g, '')) : undefined;
-      const normalizedAmount = parsedAmount && !Number.isNaN(parsedAmount) ? parsedAmount : undefined;
+      const normalizedAmount =
+        parsedAmount !== undefined && !Number.isNaN(parsedAmount) ? parsedAmount : undefined;
 
       if (editingDiagnostic) {
-        // Reuse existing encrypted photo IDs for unchanged images; encrypt only newly added images
         const remainingMap = new Map<string, string[]>();
         existingPhotoIdsByDataUrlRef.current.forEach((ids, dataUrl) => {
           remainingMap.set(dataUrl, [...ids]);
@@ -398,12 +560,14 @@ export const EntryFormPage: React.FC = () => {
 
         const success = await updateDiagnosticRecord(editingDiagnostic.id, {
           conditionId: mode === 'existing' && selectedConditionId ? selectedConditionId : undefined,
+          recordType,
           diagnosisDate,
           diagnosisName: diagnosisName.trim(),
           hospitalName: hospitalName.trim(),
           department: department.trim(),
           amountKrw: normalizedAmount,
           notes: notes.trim(),
+          consultNotes: consultNotes.trim() || undefined,
           photoIds: finalPhotoIds,
           claimDeadlineYears,
         });
@@ -415,13 +579,16 @@ export const EntryFormPage: React.FC = () => {
             await Promise.all(removedIds.map((pid) => deleteEncryptedPhoto(pid).catch(() => {})));
           }
           triggerHaptic();
+          showToast(isEn ? 'Record updated.' : '기록이 수정되었습니다.', { variant: 'success' });
           navigate(-1);
         } else {
           if (createdPhotoIds.length) {
             await Promise.all(createdPhotoIds.map((pid) => deleteEncryptedPhoto(pid).catch(() => {})));
           }
           setError(
-            isEn ? 'Failed to update record. Please check your inputs.' : '기록 수정에 실패했습니다. 입력값을 확인해 주세요.'
+            isEn
+              ? 'Failed to update record. Please check your inputs.'
+              : '기록 수정에 실패했습니다. 입력값을 확인해 주세요.'
           );
         }
         return;
@@ -442,13 +609,19 @@ export const EntryFormPage: React.FC = () => {
           triggers: selectedTriggers,
           reliefFactors: selectedReliefs,
           redFlags: selectedRedFlags,
+          symptomCategory: symptomCategory || undefined,
+          severityScore: effectiveTrackingMode === 'symptom_burden' ? intensity : undefined,
+          followUpSymptomCodes,
         });
         if (success) {
           triggerHaptic();
+          showToast(isEn ? 'Record updated.' : '기록이 수정되었습니다.', { variant: 'success' });
           navigate(-1);
         } else {
           setError(
-            isEn ? 'Failed to update record. Please check your inputs.' : '기록 수정에 실패했습니다. 입력값을 확인해 주세요.'
+            isEn
+              ? 'Failed to update record. Please check your inputs.'
+              : '기록 수정에 실패했습니다. 입력값을 확인해 주세요.'
           );
         }
         return;
@@ -461,12 +634,15 @@ export const EntryFormPage: React.FC = () => {
         isNewCondition: mode === 'new',
         isUnassigned: mode === 'unassigned',
         skipPainLog: diagnosticOnly,
+        inputSource: initialDraft.inputSource ?? 'manual',
         conditionData:
           mode === 'new'
             ? {
                 label: newLabel,
                 bodyPart: newBodyPart,
                 onsetDate: newOnsetDate,
+                domain: newDomain,
+                trackingMode: newTrackingMode,
               }
             : mode === 'unassigned'
             ? {}
@@ -484,15 +660,20 @@ export const EntryFormPage: React.FC = () => {
           triggers: selectedTriggers,
           reliefFactors: selectedReliefs,
           redFlags: selectedRedFlags,
+          symptomCategory: symptomCategory || undefined,
+          severityScore: effectiveTrackingMode === 'symptom_burden' ? intensity : undefined,
+          followUpSymptomCodes,
         },
         diagnosticData: hasDiagnosticInput
           ? {
+              recordType,
               diagnosisDate,
               diagnosisName: diagnosisName.trim(),
               hospitalName: hospitalName.trim(),
               department: department.trim(),
               amountKrw: normalizedAmount,
               notes: notes.trim(),
+              consultNotes: consultNotes.trim() || undefined,
               photoIds,
               claimDeadlineYears,
             }
@@ -501,17 +682,22 @@ export const EntryFormPage: React.FC = () => {
 
       const success = await saveEntry(payload);
       if (success) {
-        if (selectedMedIds.length > 0) {
+        if (!diagnosticOnly && selectedMedIds.length > 0) {
           void adjustMedicationStock(selectedMedIds, -1);
         }
         triggerHaptic();
+        showToast(isEn ? 'Record saved securely.' : '기록이 안전하게 저장되었습니다.', {
+          variant: 'success',
+        });
         navigate('/');
       } else {
         if (createdPhotoIds.length) {
           await Promise.all(createdPhotoIds.map((pid) => deleteEncryptedPhoto(pid).catch(() => {})));
         }
         setError(
-          isEn ? 'Failed to save record. Please check your inputs.' : '기록 저장에 실패했습니다. 입력값을 확인해 주세요.'
+          isEn
+            ? 'Failed to save record. Please check your inputs.'
+            : '기록 저장에 실패했습니다. 입력값을 확인해 주세요.'
         );
       }
     } catch (err: unknown) {
@@ -519,52 +705,64 @@ export const EntryFormPage: React.FC = () => {
         await Promise.all(createdPhotoIds.map((pid) => deleteEncryptedPhoto(pid).catch(() => {})));
       }
       setError(
-        getErrorMessage(err, isEn ? 'Failed to save record. Please try again.' : '기록 저장 중 오류가 발생했습니다.')
+        getErrorMessage(
+          err,
+          isEn ? 'Failed to save record. Please try again.' : '기록 저장 중 오류가 발생했습니다.'
+        )
       );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-28 text-slate-800 dark:text-slate-100">
-      {/* Header */}
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md px-4 py-3 shadow-sm">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="p-1.5 -ml-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-white"
-          >
-            <ArrowLeft size={22} />
-          </button>
-          <h1 className="text-base font-bold">
-            {isEditingDiagnostic
-              ? t('editDiagnosticTitle')
-              : isEditingLog
-              ? t('editPainLogTitle')
-              : t('entryTitle')}
-          </h1>
-        </div>
-      </header>
+  const pageTitle = isEditingDiagnostic
+    ? t('editDiagnosticTitle')
+    : isEditingLog
+    ? t('editPainLogTitle')
+    : t('entryTitle');
 
-      <form onSubmit={handleSubmit} noValidate className="p-4 max-w-md mx-auto space-y-5">
+  return (
+    <PageShell
+      title={pageTitle}
+      backTo={() => navigate(-1)}
+      backLabel={t('back')}
+      stickyFooter={
+        <button
+          type="submit"
+          form="entry-form"
+          disabled={isSubmitting}
+          className="w-full py-3.5 rounded-xl bg-semantic-accent font-bold text-sm shadow-md active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+        >
+          <Save size={17} />
+          {isSubmitting
+            ? isEn
+              ? 'Saving...'
+              : '저장 중...'
+            : isEditingDiagnostic || isEditingLog
+            ? t('saveChangesBtn')
+            : t('saveRecordBtn')}
+        </button>
+      }
+    >
+      <form id="entry-form" onSubmit={handleSubmit} noValidate className="space-y-4">
         {error && (
-          <div className="flex items-center gap-2 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 p-3 text-xs font-bold text-rose-600 dark:text-rose-400">
-            <AlertCircle size={16} />
-            {error}
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 p-3 text-xs font-bold text-rose-600 dark:text-rose-400"
+          >
+            <AlertCircle size={16} className="shrink-0" />
+            <span>{error}</span>
           </div>
         )}
 
         {/* Section 1: Condition Mode & Selector */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-4">
+        <SurfaceCard as="section" className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
               {t('conditionContext')}
             </h2>
           </div>
 
-          {/* Toggle Mode: Existing Disease | Unknown Cause | New Disease */}
           <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
             <button
               type="button"
@@ -627,7 +825,7 @@ export const EntryFormPage: React.FC = () => {
                 className={`w-full rounded-xl border bg-slate-50 dark:bg-slate-800 p-3 text-sm font-medium focus:outline-none focus:ring-2 ${
                   invalidField === 'selectedCondition'
                     ? 'border-rose-500 ring-2 ring-rose-500 focus:ring-rose-500'
-                    : 'border-slate-200 dark:border-slate-800 focus:ring-emerald-500'
+                    : 'border-slate-200 dark:border-slate-700 focus:ring-[var(--accent-ring)]'
                 }`}
               >
                 {activeConditions.map((c) => (
@@ -638,7 +836,7 @@ export const EntryFormPage: React.FC = () => {
               </select>
             </div>
           ) : mode === 'unassigned' ? (
-            <div className="space-y-3 animate-in fade-in">
+            <div className="space-y-3">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {isEn
                   ? 'Not sure of the diagnosis yet? Log the area & symptoms first, then group under a condition later.'
@@ -647,12 +845,12 @@ export const EntryFormPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                    {isEn ? 'Affected Area' : '아픈 부위'}
+                    {isEn ? 'Affected Area' : '증상 부위'}
                   </label>
                   <button
                     type="button"
                     onClick={handleToggleBodyMap}
-                    className="text-[11px] font-bold text-teal-600 dark:text-teal-400 underline"
+                    className="text-[11px] font-bold text-semantic-accent underline"
                   >
                     {showBodyMap
                       ? isEn
@@ -676,7 +874,7 @@ export const EntryFormPage: React.FC = () => {
                   className={`w-full rounded-xl border bg-slate-50 dark:bg-slate-800 p-3 text-sm font-medium focus:outline-none focus:ring-2 ${
                     invalidField === 'unassignedBodyPart'
                       ? 'border-rose-500 ring-2 ring-rose-500 focus:ring-rose-500'
-                      : 'border-slate-200 dark:border-slate-800 focus:ring-emerald-500'
+                      : 'border-slate-200 dark:border-slate-700 focus:ring-[var(--accent-ring)]'
                   }`}
                 />
               </div>
@@ -702,7 +900,9 @@ export const EntryFormPage: React.FC = () => {
                     onTogglePart={(part) => {
                       markBodyMapUsed();
                       const cur = parseMultiRegionParts(unassignedBodyPart);
-                      const next = cur.includes(part) ? cur.filter((p) => p !== part) : [...cur, part];
+                      const next = cur.includes(part)
+                        ? cur.filter((p) => p !== part)
+                        : [...cur, part];
                       setUnassignedBodyPart(formatMultiRegionParts(next));
                     }}
                   />
@@ -710,7 +910,7 @@ export const EntryFormPage: React.FC = () => {
               )}
             </div>
           ) : (
-            <div className="space-y-3 animate-in fade-in">
+            <div className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                   {t('conditionLabel')}
@@ -728,9 +928,60 @@ export const EntryFormPage: React.FC = () => {
                   className={`w-full rounded-xl border bg-slate-50 dark:bg-slate-800 p-3 text-sm font-medium focus:outline-none focus:ring-2 ${
                     invalidField === 'newLabel'
                       ? 'border-rose-500 ring-2 ring-rose-500 focus:ring-rose-500'
-                      : 'border-slate-200 dark:border-slate-800 focus:ring-emerald-500'
+                      : 'border-slate-200 dark:border-slate-700 focus:ring-[var(--accent-ring)]'
                   }`}
                 />
+              </div>
+
+              {/* Condition Domain & Tracking Mode (supports non-pain conditions) */}
+              <div className="grid grid-cols-1 gap-2">
+                <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  {isEn ? 'Symptom Tracking Style' : '증상 추적 유형'}
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      {
+                        domain: 'physical' as ConditionDomain,
+                        trackingMode: 'pain' as TrackingMode,
+                        ko: '통증 중심',
+                        en: 'Pain-focused',
+                      },
+                      {
+                        domain: 'systemic' as ConditionDomain,
+                        trackingMode: 'symptom_burden' as TrackingMode,
+                        ko: '비통증·전신',
+                        en: 'Non-pain / Skin',
+                      },
+                      {
+                        domain: 'mental' as ConditionDomain,
+                        trackingMode: 'symptom_burden' as TrackingMode,
+                        ko: '수면·기분',
+                        en: 'Mood / Sleep',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active = newDomain === opt.domain && newTrackingMode === opt.trackingMode;
+                    return (
+                      <button
+                        key={`${opt.domain}-${opt.trackingMode}`}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic();
+                          setNewDomain(opt.domain);
+                          setNewTrackingMode(opt.trackingMode);
+                        }}
+                        className={`py-2 px-2 rounded-xl text-[11px] font-bold border transition-all ${
+                          active
+                            ? 'bg-semantic-accent-soft border-[var(--accent-ring)]'
+                            : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {isEn ? opt.en : opt.ko}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
@@ -741,7 +992,7 @@ export const EntryFormPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleToggleBodyMap}
-                    className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 underline"
+                    className="text-[11px] font-bold text-semantic-accent underline"
                   >
                     {showBodyMap
                       ? isEn
@@ -765,7 +1016,7 @@ export const EntryFormPage: React.FC = () => {
                   className={`w-full rounded-xl border bg-slate-50 dark:bg-slate-800 p-3 text-sm font-medium focus:outline-none focus:ring-2 ${
                     invalidField === 'newBodyPart'
                       ? 'border-rose-500 ring-2 ring-rose-500 focus:ring-rose-500'
-                      : 'border-slate-200 dark:border-slate-800 focus:ring-emerald-500'
+                      : 'border-slate-200 dark:border-slate-700 focus:ring-[var(--accent-ring)]'
                   }`}
                 />
               </div>
@@ -787,7 +1038,7 @@ export const EntryFormPage: React.FC = () => {
               )}
 
               {showBodyMap && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-2 animate-in fade-in">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-2">
                   <BodyMap
                     selectedParts={selectedBodyParts}
                     onTogglePart={handleToggleBodyPart}
@@ -818,19 +1069,23 @@ export const EntryFormPage: React.FC = () => {
                   className={`w-full rounded-xl border bg-slate-50 dark:bg-slate-800 p-3 text-sm font-medium focus:outline-none focus:ring-2 ${
                     invalidField === 'newOnsetDate'
                       ? 'border-rose-500 ring-2 ring-rose-500 focus:ring-rose-500'
-                      : 'border-slate-200 dark:border-slate-800 focus:ring-emerald-500'
+                      : 'border-slate-200 dark:border-slate-700 focus:ring-[var(--accent-ring)]'
                   }`}
                 />
               </div>
             </div>
           )}
-        </section>
+        </SurfaceCard>
 
-        {/* Section 2: Toggle Diagnostic-Only OR Pain Intensity */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-4">
-          <div className="flex items-center justify-between gap-2">
+        {/* Section 2: Toggle Diagnostic-Only OR Symptom Intensity / Burden */}
+        <SurfaceCard as="section" className="space-y-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              {t('painRating')}
+              {effectiveTrackingMode === 'symptom_burden'
+                ? isEn
+                  ? 'Symptom Burden (1-10)'
+                  : '증상 부담도 (1~10)'
+                : t('painRating')}
             </h2>
             <button
               type="button"
@@ -843,7 +1098,7 @@ export const EntryFormPage: React.FC = () => {
               }}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all border disabled:opacity-40 ${
                 diagnosticOnly
-                  ? 'bg-teal-700 border-teal-700 text-white'
+                  ? 'bg-semantic-accent border-transparent'
                   : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
               }`}
             >
@@ -866,9 +1121,8 @@ export const EntryFormPage: React.FC = () => {
                 showDescription={true}
               />
 
-              {/* Date & Time with Quick Buttons */}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
                     {t('timestamp')}
                   </label>
@@ -876,21 +1130,21 @@ export const EntryFormPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setQuickTime('now')}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-400 hover:text-emerald-500"
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-400 hover:text-semantic-accent"
                     >
                       {isEn ? 'Now' : '지금'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setQuickTime('1h')}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-400 hover:text-emerald-500"
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-400 hover:text-semantic-accent"
                     >
                       {isEn ? '1h ago' : '1시간 전'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setQuickTime('yesterday')}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-400 hover:text-emerald-500"
+                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-400 hover:text-semantic-accent"
                     >
                       {isEn ? 'Yesterday' : '어제'}
                     </button>
@@ -901,244 +1155,328 @@ export const EntryFormPage: React.FC = () => {
                   type="datetime-local"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 p-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)]"
                 />
               </div>
             </>
           )}
-        </section>
+        </SurfaceCard>
 
         {!diagnosticOnly && (
           <>
+            {/* Section 3: Staged Symptom Details (Adaptive: Non-Pain vs Pain PQRST) */}
+            <SurfaceCard as="section" className="space-y-3.5">
+              {effectiveTrackingMode === 'symptom_burden' ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      {isEn ? 'Primary Symptom Category' : '주 증상 유형 (단계형 선택)'}
+                    </h2>
+                    <span className="text-[10px] font-bold text-semantic-accent">
+                      {isEn ? 'Non-pain / Systemic' : '비통증 · 전신 기록'}
+                    </span>
+                  </div>
 
-        {/* Section 3: Clinical PQRST (Pain Quality & Radiation) */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-3.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              {isEn ? 'Pain Quality & Radiation (PQRST)' : '통증 양상 및 방사통 (PQRST 의학 척도)'}
-            </h2>
-            <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-              {isEn ? 'Key Clinical Context' : '의사 문진 필수 항목'}
-            </span>
-          </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {NON_PAIN_SYMPTOM_CATEGORIES.map((cat) => {
+                      const active = symptomCategory === cat.code;
+                      return (
+                        <button
+                          key={cat.code}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic();
+                            setSymptomCategory((prev) => (prev === cat.code ? '' : cat.code));
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                            active
+                              ? 'bg-semantic-accent border-transparent shadow-sm'
+                              : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {isEn ? cat.en : cat.ko} {active && '✓'}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-          {/* Quality Chips */}
-          <div className="space-y-1.5">
-            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 block">
-              {isEn ? 'How does it feel? (Multi-select)' : '어떤 느낌으로 아픈가요? (다중 선택 가능)'}
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {PAIN_QUALITIES.map((q) => {
-                const isSelected = selectedQualities.includes(q);
-                return (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => handleToggleQuality(q)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                      isSelected
-                        ? 'bg-emerald-600 text-white shadow-sm scale-102'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80 active:scale-95'
-                    }`}
-                  >
-                    {labelOf(q)} {isSelected && '✓'}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                  {activeNonPainCategory && (
+                    <div className="space-y-1.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                      <span className="text-xs font-bold text-slate-600 dark:text-slate-300 block">
+                        {isEn
+                          ? 'Follow-up details (Multi-select)'
+                          : '세부 관찰 증상 (다중 선택)'}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeNonPainCategory.followUps.map((item) => {
+                          const active = followUpSymptomCodes.includes(item.code);
+                          return (
+                            <button
+                              key={item.code}
+                              type="button"
+                              onClick={() => handleToggleFollowUpCode(item.code)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                                active
+                                  ? 'bg-semantic-accent-soft border-[var(--accent-ring)]'
+                                  : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {isEn ? item.en : item.ko} {active && '✓'}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      {isEn ? 'Pain Quality (PQRST)' : '통증 양상 (PQRST)'}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic();
+                        setShowAdvancedDetails((prev) => !prev);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-semantic-accent"
+                    >
+                      <span>
+                        {showAdvancedDetails
+                          ? isEn
+                            ? 'Hide Details'
+                            : '세부 항목 접기'
+                          : isEn
+                          ? 'More Details'
+                          : '방사통 · 유발/완화 펼치기'}
+                      </span>
+                      {showAdvancedDetails ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    </button>
+                  </div>
 
-          {/* Radiation Chips */}
-          <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 block">
-              {isEn ? 'Does the pain radiate elsewhere?' : '다른 부위로 뻗치는 방사통이 있나요?'}
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {RADIATIONS.map((rad) => {
-                const isSelected = selectedRadiation === rad;
-                return (
-                  <button
-                    key={rad}
-                    type="button"
-                    onClick={() => handleToggleRadiation(rad)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                      isSelected
-                        ? 'bg-blue-600 text-white shadow-sm scale-102'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80 active:scale-95'
-                    }`}
-                  >
-                    {labelOf(rad)} {isSelected && '✓'}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                  {/* Step 1: Primary Quality Chips */}
+                  <div className="space-y-1.5">
+                    <span className="text-xs font-bold text-slate-600 dark:text-slate-300 block">
+                      {isEn
+                        ? 'How does it feel? (Multi-select)'
+                        : '어떤 느낌으로 아픈가요? (다중 선택 가능)'}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PAIN_QUALITIES.map((q) => {
+                        const isSelected = selectedQualities.includes(q);
+                        return (
+                          <button
+                            key={q}
+                            type="button"
+                            onClick={() => handleToggleQuality(q)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                              isSelected
+                                ? 'bg-semantic-accent shadow-sm'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80 active:scale-95'
+                            }`}
+                          >
+                            {labelOf(q)} {isSelected && '✓'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-          {/* Triggers & Relief Factors */}
-          <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 block">
-              {isEn ? 'Aggravating Triggers:' : '통증 악화 요인:'}
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {TRIGGERS.map((tr) => {
-                const isSelected = selectedTriggers.includes(tr);
-                return (
-                  <button
-                    key={tr}
-                    type="button"
-                    onClick={() => handleToggleTrigger(tr)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
-                      isSelected
-                        ? 'bg-rose-500 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                    }`}
-                  >
-                    {labelOf(tr)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                  {/* Step 2: Progressive Follow-up Details (Radiation, Triggers, Relief) */}
+                  {showAdvancedDetails && (
+                    <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div className="space-y-1.5">
+                        <span className="text-xs font-bold text-slate-600 dark:text-slate-300 block">
+                          {isEn
+                            ? 'Does the pain radiate elsewhere?'
+                            : '다른 부위로 뻗치는 방사통이 있나요?'}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {RADIATIONS.map((rad) => {
+                            const isSelected = selectedRadiation === rad;
+                            return (
+                              <button
+                                key={rad}
+                                type="button"
+                                onClick={() => handleToggleRadiation(rad)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                                  isSelected
+                                    ? 'bg-blue-600 text-white shadow-sm'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700/80 active:scale-95'
+                                }`}
+                              >
+                                {labelOf(rad)} {isSelected && '✓'}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
-          <div className="space-y-1.5">
-            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 block">
-              {isEn ? 'Relieving Factors:' : '통증 완화 요인:'}
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {RELIEF_FACTORS.map((rel) => {
-                const isSelected = selectedReliefs.includes(rel);
-                return (
-                  <button
-                    key={rel}
-                    type="button"
-                    onClick={() => handleToggleRelief(rel)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
-                      isSelected
-                        ? 'bg-teal-600 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                    }`}
-                  >
-                    {labelOf(rel)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </section>
+                      <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <span className="text-xs font-bold text-slate-600 dark:text-slate-300 block">
+                          {isEn ? 'Aggravating Triggers:' : '증상 악화 요인:'}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {TRIGGERS.map((tr) => {
+                            const isSelected = selectedTriggers.includes(tr);
+                            return (
+                              <button
+                                key={tr}
+                                type="button"
+                                onClick={() => handleToggleTrigger(tr)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                                  isSelected
+                                    ? 'bg-rose-500 text-white'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                                }`}
+                              >
+                                {labelOf(tr)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
-        {/* Section 4: Red Flags Safety Check (Medical Safety Net) */}
-        <section className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 p-4 shadow-sm space-y-2.5">
-          <div className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
-            <ShieldAlert size={16} />
-            <h2 className="text-xs font-bold uppercase tracking-wider">
-              {isEn ? 'Red Flags Safety Check' : '위험 징후 (Red Flags) 확인'}
-            </h2>
-          </div>
-          <p className="text-[11px] text-rose-800/80 dark:text-rose-300/80">
-            {isEn
-              ? 'Check any urgent warning signs (flagged in clinical summaries):'
-              : '해당되는 응급 증상이 있다면 체크하세요 (의료진에게 최우선 경고 전달):'}
-          </p>
+                      <div className="space-y-1.5">
+                        <span className="text-xs font-bold text-slate-600 dark:text-slate-300 block">
+                          {isEn ? 'Relieving Factors:' : '증상 완화 요인:'}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {RELIEF_FACTORS.map((rel) => {
+                            const isSelected = selectedReliefs.includes(rel);
+                            return (
+                              <button
+                                key={rel}
+                                type="button"
+                                onClick={() => handleToggleRelief(rel)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                                  isSelected
+                                    ? 'bg-teal-600 text-white'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                                }`}
+                              >
+                                {labelOf(rel)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </SurfaceCard>
 
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            {RED_FLAGS.map((rf) => {
-              const isSelected = selectedRedFlags.includes(rf);
-              return (
-                <button
-                  key={rf}
-                  type="button"
-                  onClick={() => handleToggleRedFlag(rf)}
-                  className={`p-2 rounded-xl text-xs font-bold text-left transition-all border ${
-                    isSelected
-                      ? 'bg-rose-600 text-white border-rose-700 shadow-sm'
-                      : 'bg-white dark:bg-slate-800 border-rose-200 dark:border-rose-900/60 text-rose-800 dark:text-rose-300'
-                  }`}
-                >
-                  {labelOf(rf)} {isSelected && '⚠️'}
-                </button>
-              );
-            })}
-          </div>
-
-          {selectedRedFlags.length > 0 && (
-            <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-900/60 text-[11px] font-bold text-rose-900 dark:text-rose-100 flex items-start gap-1.5 animate-in fade-in">
-              <AlertTriangle size={15} className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-              <span>
+            {/* Section 4: Red Flags Self-Check */}
+            <section className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 p-4 shadow-sm space-y-2.5">
+              <div className="flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+                <ShieldAlert size={16} />
+                <h2 className="text-xs font-bold uppercase tracking-wider">
+                  {isEn ? 'Urgent Warning Signs (Self-Check)' : '주의 증상 체크 (자가 기록)'}
+                </h2>
+              </div>
+              <p className="text-[11px] text-rose-800/80 dark:text-rose-300/80">
                 {isEn
-                  ? 'Red flags selected. These will be highlighted in clinical summaries. Seek emergency care immediately if symptoms worsen.'
-                  : '위험 징후가 체크되었습니다. 의무기록에 응급 상태로 표기되며, 진단 전이라도 상태 악화 시 즉시 응급실을 내원하시기 바랍니다.'}
-              </span>
-            </div>
-          )}
-        </section>
+                  ? 'Mark any urgent warning signs to highlight in your personal log:'
+                  : '해당되는 주의 증상이 있다면 기록에 함께 표시하세요:'}
+              </p>
 
-        {/* Section 5: Medication & Treatment */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-3">
-          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
-            {t('medicationLabel')}
-          </label>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                {RED_FLAGS.map((rf) => {
+                  const isSelected = selectedRedFlags.includes(rf);
+                  return (
+                    <button
+                      key={rf}
+                      type="button"
+                      onClick={() => handleToggleRedFlag(rf)}
+                      className={`p-2 rounded-xl text-xs font-bold text-left transition-all border ${
+                        isSelected
+                          ? 'bg-rose-600 text-white border-rose-700 shadow-sm'
+                          : 'bg-white dark:bg-slate-800 border-rose-200 dark:border-rose-900/60 text-rose-800 dark:text-rose-300'
+                      }`}
+                    >
+                      {labelOf(rf)} {isSelected && '⚠️'}
+                    </button>
+                  );
+                })}
+              </div>
 
-          {/* Quick Medication Chips */}
-          <div className="space-y-1">
-            <span className="text-[10px] font-bold text-slate-400 uppercase">
-              {t('quickMedPresets')}
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {prioritizedMedPresets.map((preset) => {
-                const formattedName = formatMedicationPreset(preset, resolvedLanguage);
-                const isConditionLinked =
-                  Boolean(activeMedScopeConditionId) && preset.conditionId === activeMedScopeConditionId;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleAddMedPreset(formattedName, preset.id)}
-                    className={`rounded-full px-2.5 py-1 text-xs font-bold active:scale-95 transition-all border ${
-                      isConditionLinked
-                        ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-300 dark:border-teal-800 text-teal-700 dark:text-teal-300'
-                        : 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-900/60 text-blue-700 dark:text-blue-300'
-                    }`}
-                  >
-                    + {formattedName}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic();
-                  setShowAddMed(true);
+              {selectedRedFlags.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-900/60 text-[11px] font-bold text-rose-900 dark:text-rose-100 flex items-start gap-1.5">
+                  <AlertTriangle
+                    size={15}
+                    className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5"
+                  />
+                  <span>
+                    {isEn
+                      ? 'Warning signs noted. If symptoms feel urgent or worsen, seek medical care immediately.'
+                      : '주의 증상이 선택되었습니다. 상태가 급격히 악화되거나 응급하다고 느껴지면 즉시 의료기관을 방문하세요.'}
+                  </span>
+                </div>
+              )}
+            </section>
+
+            {/* Section 5: Medication TokenChipInput (Deduplicated Toggle + Auto-Tokenization) */}
+            <SurfaceCard as="section" className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+                  {t('medicationLabel')}
+                </label>
+                <span className="text-[10px] font-semibold text-slate-400">
+                  {isEn ? 'Tap chip or press Space/Comma/Enter' : '칩 탭 또는 공백·콤마·엔터로 추가'}
+                </span>
+              </div>
+
+              <TokenChipInput
+                values={medicationTokens}
+                suggestions={medSuggestions}
+                inputAriaLabel={t('medicationLabel')}
+                placeholder={t('medicationPlaceholder')}
+                addLabel={isEn ? 'Add' : '추가'}
+                removeLabelPrefix={isEn ? 'Remove' : '제거'}
+                onChange={(nextTokens, matchedIds) => {
+                  setMedicationTokens(nextTokens);
+                  setSelectedMedIds(matchedIds);
                 }}
-                className="rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-dashed border-emerald-300 dark:border-emerald-700 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 active:scale-95 transition-all flex items-center gap-1"
-              >
-                {isEn ? '+ Add Med' : '+ 약 추가'}
-              </button>
-            </div>
-          </div>
+                trailingSuggestionAction={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic();
+                      setShowAddMed(true);
+                    }}
+                    className="min-h-[34px] rounded-full bg-semantic-accent-soft border border-dashed border-[var(--accent-ring)] px-3 py-1 text-xs font-bold active:scale-95 transition-all inline-flex items-center gap-1"
+                  >
+                    {isEn ? '+ Add Med' : '+ 약 추가'}
+                  </button>
+                }
+              />
 
-          <input
-            type="text"
-            placeholder={t('medicationPlaceholder')}
-            value={medication}
-            onChange={(e) => setMedication(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 p-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          />
-
-          <AddMedicationInline
-            isOpen={showAddMed}
-            onClose={() => setShowAddMed(false)}
-            conditionId={activeMedScopeConditionId}
-            onAdded={(newMed: string, preset?: MedicationPreset) => {
-              handleAddMedPreset(newMed, preset?.id);
-              setShowAddMed(false);
-            }}
-          />
-        </section>
+              <AddMedicationInline
+                isOpen={showAddMed}
+                onClose={() => setShowAddMed(false)}
+                conditionId={activeMedScopeConditionId}
+                onAdded={(newMed: string, preset?: MedicationPreset) => {
+                  setMedicationTokens((prev) => {
+                    const exists = prev.some((item) => item.toLowerCase() === newMed.toLowerCase());
+                    return exists ? prev : [...prev, newMed];
+                  });
+                  if (preset?.id) {
+                    setSelectedMedIds((prev) =>
+                      prev.includes(preset.id) ? prev : [...prev, preset.id]
+                    );
+                  }
+                  setShowAddMed(false);
+                }}
+              />
+            </SurfaceCard>
           </>
         )}
 
-        {/* Section 6: Integrated Clinical Visit / Checkup / Diagnostic Vault Record */}
-        <section className="rounded-2xl border border-teal-200 dark:border-teal-900/60 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-3">
+        {/* Section 6: Integrated Clinical Visit / Checkup / Diagnostic Record */}
+        <SurfaceCard as="section" accentBorder={includeDiagnostic || diagnosticOnly} className="space-y-3">
           <button
             type="button"
             onClick={() => {
@@ -1147,32 +1485,61 @@ export const EntryFormPage: React.FC = () => {
                 setIncludeDiagnostic((prev) => !prev);
               }
             }}
-            className="w-full flex items-center justify-between text-left"
+            className="w-full flex items-center justify-between text-left gap-2"
           >
-            <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-teal-50 dark:bg-teal-950/70 text-teal-600 dark:text-teal-400">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="p-1.5 rounded-lg bg-semantic-accent-soft shrink-0">
                 <FileCheck2 size={16} />
               </span>
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                  {isEn ? 'Hospital Visit, Checkup & Diagnostic Record' : '진료 · 검진 · 진단서 기록 통합 (선택)'}
+                  {isEn
+                    ? 'Hospital Visit, Checkup & Diagnostic Record'
+                    : '진료 · 검진 · 진단서 기록 통합 (선택)'}
                 </h2>
                 <p className="text-[10px] text-slate-400">
                   {isEn
-                    ? 'Link clinic visit, receipt/X-ray photos (EXIF stripped) & claim tracking'
-                    : '병원명 · 진단/검사 내용 · 영수증/진단서 사진 · 실손 청구 시효 함께 저장'}
+                    ? 'Link visit notes, receipt/document photos (EXIF stripped) & claim tracking'
+                    : '병원명 · 진료/검사 유형 · 진료 중 메모 · 영수증 사진 · 실손 시효 함께 저장'}
                 </p>
               </div>
             </div>
             {!diagnosticOnly && (
-              <span className="text-slate-400">
+              <span className="text-slate-400 shrink-0">
                 {includeDiagnostic ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
               </span>
             )}
           </button>
 
           {(includeDiagnostic || diagnosticOnly) && (
-            <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800 animate-in fade-in">
+            <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+              {/* Record Type Selector (diagnosis / exam / visit) */}
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'diagnosis', ko: '진단', en: 'Diagnosis' },
+                    { id: 'exam', ko: '검사', en: 'Exam / Lab' },
+                    { id: 'visit', ko: '외래진료', en: 'Clinic Visit' },
+                  ] as const
+                ).map((rt) => (
+                  <button
+                    key={rt.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic();
+                      setRecordType(rt.id);
+                    }}
+                    className={`py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
+                      recordType === rt.id
+                        ? 'bg-semantic-accent border-transparent shadow-sm'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {isEn ? rt.en : rt.ko}
+                  </button>
+                ))}
+              </div>
+
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
@@ -1215,12 +1582,14 @@ export const EntryFormPage: React.FC = () => {
                     if (invalidField === 'diagnosisName') setInvalidField(null);
                   }}
                   placeholder={
-                    isEn ? 'e.g., Lumbar X-ray, Outpatient orthopedic visit' : '예: 요추 X-ray 검사, 정형외과 외래 진료'
+                    isEn
+                      ? 'e.g., Lumbar X-ray, Outpatient orthopedic visit'
+                      : '예: 요추 X-ray 검사, 정형외과 외래 진료'
                   }
                   className={`w-full p-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 ${
                     invalidField === 'diagnosisName'
                       ? 'border-rose-500 ring-2 ring-rose-500 focus:ring-rose-500'
-                      : 'border-slate-200 dark:border-slate-700 focus:ring-emerald-500'
+                      : 'border-slate-200 dark:border-slate-700 focus:ring-[var(--accent-ring)]'
                   }`}
                 />
               </div>
@@ -1265,6 +1634,25 @@ export const EntryFormPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Consultation Notes (진료 중 메모) */}
+              <div>
+                <label className="flex items-center gap-1 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
+                  <Stethoscope size={12} />
+                  <span>{isEn ? 'Consultation Notes' : '진료 중 메모 (선택)'}</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={consultNotes}
+                  onChange={(e) => setConsultNotes(e.target.value)}
+                  placeholder={
+                    isEn
+                      ? 'Doctor explanation, questions to ask next visit, follow-up schedule...'
+                      : '의사 설명 요약, 다음 진료 때 물어볼 질문, 다음 내원 예정일 등...'
+                  }
+                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs resize-none focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)]"
+                />
+              </div>
+
               <PhotoAttachmentField
                 photos={draftPhotos}
                 onChange={setDraftPhotos}
@@ -1273,10 +1661,10 @@ export const EntryFormPage: React.FC = () => {
               />
             </div>
           )}
-        </section>
+        </SurfaceCard>
 
         {/* Section 7: Notes */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-2">
+        <SurfaceCard as="section" className="space-y-2">
           <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
             {t('notesLabel')}
           </label>
@@ -1285,27 +1673,11 @@ export const EntryFormPage: React.FC = () => {
             placeholder={t('notesPlaceholder')}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 p-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[var(--accent-ring)] resize-none"
           />
-        </section>
-
-        {/* Submit Button */}
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="w-full py-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-base shadow-lg shadow-emerald-600/30 active:scale-98 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-        >
-          <Save size={18} />
-          {isSubmitting
-            ? isEn
-              ? 'Saving...'
-              : '저장 중...'
-            : isEditingDiagnostic || isEditingLog
-            ? t('saveChangesBtn')
-            : t('saveRecordBtn')}
-        </button>
+        </SurfaceCard>
       </form>
-    </div>
+    </PageShell>
   );
 };
 

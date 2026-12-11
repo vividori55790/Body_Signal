@@ -12,7 +12,6 @@ import {
   FileCheck2,
   Trash2,
   Edit3,
-  Save,
   X,
   Pill,
   ChevronDown,
@@ -31,7 +30,6 @@ import { useSettings } from '../context/SettingsContext';
 import { PainLog, Condition, UNASSIGNED_CONDITION_ID } from '../types/health';
 import { triggerHaptic } from '../utils/native';
 import { getPqrstLabel } from '../utils/clinicalTaxonomy';
-import { toLocalDateTimeInput } from '../utils/dateUtils';
 import CalendarPage from './CalendarPage';
 import DiagnosticsPage from './DiagnosticsPage';
 import StatsPage from './StatsPage';
@@ -47,7 +45,6 @@ interface HistoryItemProps {
   selected?: boolean;
   onToggleSelect?: (id: string) => void;
   onDelete: (id: string) => Promise<boolean> | Promise<void> | void;
-  onUpdate: (id: string, updates: Partial<PainLog>) => Promise<boolean>;
 }
 
 const HistoryItem: React.FC<HistoryItemProps> = ({
@@ -59,17 +56,11 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
   selected = false,
   onToggleSelect,
   onDelete,
-  onUpdate,
 }) => {
   const navigate = useNavigate();
   const { resolvedLanguage, t } = useSettings();
   const isEn = resolvedLanguage === 'en';
   const [expanded, setExpanded] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [editDate, setEditDate] = useState('');
-  const [editIntensity, setEditIntensity] = useState(log.intensity);
-  const [editMedication, setEditMedication] = useState(log.medication || '');
-  const [editNotes, setEditNotes] = useState(log.notes || '');
 
   const isNewType = !previousLog;
   let statusColor = 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700';
@@ -117,25 +108,8 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
 
   const beginEdit = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setEditDate(toLocalDateTimeInput(log.date));
-    setEditIntensity(log.intensity);
-    setEditMedication(log.medication || '');
-    setEditNotes(log.notes || '');
-    setEditing(true);
-  };
-
-  const saveEdit = async (e: React.MouseEvent) => {
-    e.stopPropagation();
     triggerHaptic();
-    const success = await onUpdate(log.id, {
-      date: new Date(editDate).toISOString(),
-      intensity: editIntensity,
-      medication: editMedication,
-      notes: editNotes,
-    });
-    if (success) {
-      setEditing(false);
-    }
+    navigate('/entry', { state: { editLogId: log.id } });
   };
 
   const hasQuality = Boolean(log.painQuality && log.painQuality.length > 0);
@@ -294,109 +268,22 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
 
       {expanded && (
         <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-3 animate-in fade-in">
-          {editing ? (
-            <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs">
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 mb-1">
-                    {isEn ? 'Date & Time' : '일시'}
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={editDate}
-                    onChange={(e) => setEditDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 mb-1">
-                    {isEn ? `Intensity: ${editIntensity}` : `강도: ${editIntensity}`}
-                  </label>
-                  <input
-                    type="range"
-                    min="1"
-                    max="10"
-                    value={editIntensity}
-                    onChange={(e) => setEditIntensity(Number(e.target.value))}
-                    className="w-full accent-emerald-500 mt-2"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">
-                  {isEn ? 'Medication' : '복용 약물'}
-                </label>
-                <input
-                  type="text"
-                  value={editMedication}
-                  onChange={(e) => setEditMedication(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">
-                  {isEn ? 'Notes' : '메모'}
-                </label>
-                <textarea
-                  rows={2}
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2 resize-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    triggerHaptic();
-                    navigate('/entry', { state: { editLogId: log.id } });
-                  }}
-                  className="text-[11px] font-bold text-teal-600 dark:text-teal-400 underline underline-offset-2"
-                >
-                  {t('editFullRecordHint')}
-                </button>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditing(false)}
-                    className="px-3 py-1.5 rounded-lg text-slate-500 font-bold"
-                  >
-                    <X size={14} className="inline mr-1" />
-                    {t('cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={saveEdit}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
-                  >
-                    <Save size={14} className="inline mr-1" />
-                    {t('save')}
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="flex justify-end gap-3 text-xs">
-              <button
-                type="button"
-                onClick={beginEdit}
-                className="flex items-center gap-1 font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
-              >
-                <Edit3 size={13} /> {t('editRecord')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                className="flex items-center gap-1 font-bold text-rose-500 hover:text-rose-600"
-              >
-                <Trash2 size={13} /> {t('deleteRecord')}
-              </button>
-            </div>
-          )}
+          <div className="flex justify-end gap-3 text-xs">
+            <button
+              type="button"
+              onClick={beginEdit}
+              className="flex items-center gap-1 font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
+            >
+              <Edit3 size={13} /> {t('editRecord')}
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              className="flex items-center gap-1 font-bold text-rose-500 hover:text-rose-600"
+            >
+              <Trash2 size={13} /> {t('deleteRecord')}
+            </button>
+          </div>
 
           {(hasQuality || hasTriggers || hasRelief || log.radiation || hasRedFlags) && (
             <div className="rounded-xl border border-slate-200 dark:border-slate-700/70 bg-white dark:bg-slate-900 p-2.5 space-y-1.5 text-[11px]">
@@ -521,7 +408,7 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
   initialTab = 'list',
 }) => {
   const navigate = useNavigate();
-  const { logs, conditions, deleteLog, updateLog, assignLogsToCondition } = useHealth();
+  const { logs, conditions, deleteLog, assignLogsToCondition } = useHealth();
   const { resolvedLanguage, t } = useSettings();
   const { requestAuthorizedDelete, authModal: deleteAuthModal } = useAuthorizedDelete();
   const isEn = resolvedLanguage === 'en';
@@ -1142,7 +1029,6 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                               },
                             });
                           }}
-                          onUpdate={updateLog}
                         />
                       );
                     })}

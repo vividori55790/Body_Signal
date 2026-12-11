@@ -1,11 +1,14 @@
 import {
   Condition,
+  ConditionDomain,
   DiagnosticRecord,
+  DiagnosticRecordType,
   DiaryEntry,
   InputSource,
   MedicationPreset,
   PainLog,
   RevisionReason,
+  TrackingMode,
 } from '../types/health';
 
 /**
@@ -56,6 +59,8 @@ export interface SaveEntryCommandInput {
     label?: string;
     bodyPart?: string;
     onsetDate?: string;
+    domain?: ConditionDomain;
+    trackingMode?: TrackingMode;
   };
   logData: {
     date: string;
@@ -71,15 +76,20 @@ export interface SaveEntryCommandInput {
     triggers?: string[];
     reliefFactors?: string[];
     redFlags?: string[];
+    symptomCategory?: string;
+    severityScore?: number;
+    followUpSymptomCodes?: string[];
     postMedIntensity?: number;
   };
   diagnosticData?: {
+    recordType?: DiagnosticRecordType;
     diagnosisDate: string;
     diagnosisName: string;
     hospitalName?: string;
     department?: string;
     amountKrw?: number;
     notes?: string;
+    consultNotes?: string;
     photoIds?: string[];
     claimDeadlineYears?: number;
   };

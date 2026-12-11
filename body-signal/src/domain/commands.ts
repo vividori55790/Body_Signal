@@ -97,6 +97,8 @@ export async function createEntryCommand(
       bodyPartIds: resolveBodyPartIds(bodyPartText),
       onsetDate: normalizeLocalYmd(input.conditionData.onsetDate, now),
       isArchived: false,
+      domain: input.conditionData.domain ?? 'physical',
+      trackingMode: input.conditionData.trackingMode ?? 'pain',
     };
     nextConditions = [...state.conditions, createdCondition];
   }
@@ -170,6 +172,9 @@ export async function createEntryCommand(
       reliefFactorCodes: resolvePqrstCodes('reliefFactors', reliefFactors),
       redFlags,
       redFlagCodes: resolvePqrstCodes('redFlags', redFlags),
+      symptomCategory: input.logData.symptomCategory,
+      severityScore: input.logData.severityScore,
+      followUpSymptomCodes: input.logData.followUpSymptomCodes || [],
       postMedIntensity: input.logData.postMedIntensity,
       prevSignature,
       signedAt: nowIso,
@@ -207,6 +212,7 @@ export async function createEntryCommand(
     const newDiag: DiagnosticRecord = {
       id: getClockUuid(clock),
       conditionId: input.isUnassigned ? undefined : conditionId,
+      recordType: input.diagnosticData?.recordType ?? 'diagnosis',
       diagnosisDate: normalizeLocalYmd(input.diagnosticData?.diagnosisDate, now),
       diagnosisName: diagName,
       hospitalName: input.diagnosticData?.hospitalName?.trim() || '',
@@ -214,6 +220,7 @@ export async function createEntryCommand(
       departmentId: resolveDiagnosticDepartmentId(diagDeptText, linkedCondition?.bodyPartIds),
       amountKrw: input.diagnosticData?.amountKrw,
       notes: input.diagnosticData?.notes?.trim() || '',
+      consultNotes: input.diagnosticData?.consultNotes?.trim() || undefined,
       photoIds: input.diagnosticData?.photoIds || [],
       claimStatus: 'pending',
       claimDeadlineYears: input.diagnosticData?.claimDeadlineYears || 3,

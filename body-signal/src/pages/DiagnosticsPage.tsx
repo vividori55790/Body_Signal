@@ -24,7 +24,8 @@ import { useHealth } from '../context/HealthContext';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { getErrorMessage } from '../utils/errors';
-import { DiagnosticRecord } from '../types/health';
+import { DiagnosticRecord, DiagnosticRecordType } from '../types/health';
+import { resolveDiagnosticsDraft } from '../types/draft';
 import { calculateInsuranceClaimStatus } from '../utils/insurance';
 import {
   compressAndStripExif,
@@ -50,18 +51,30 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
   const [sortBy, setSortBy] = useState<'deadline' | 'date'>('deadline');
   const [filterPendingOnly, setFilterPendingOnly] = useState(false);
 
-  // Add modal state
-  const preselectedConditionId = (location.state as { conditionId?: string } | null)?.conditionId || '';
-  const [isFormOpen, setIsFormOpen] = useState(Boolean(preselectedConditionId));
-  const [linkedConditionId, setLinkedConditionId] = useState(preselectedConditionId);
-  const [diagnosisDate, setDiagnosisDate] = useState(() => toLocalYmd(new Date()));
-  const [diagnosisName, setDiagnosisName] = useState('');
-  const [hospitalName, setHospitalName] = useState('');
-  const [department, setDepartment] = useState('');
-  const [amountKrw, setAmountKrw] = useState('');
-  const [notes, setNotes] = useState('');
-  const [claimDeadlineYears, setClaimDeadlineYears] = useState(3);
-  const [draftPhotos, setDraftPhotos] = useState<string[]>([]);
+  // Add modal state (standardized initialDraft + legacy { conditionId } compatibility)
+  const initialDraft = useMemo(() => resolveDiagnosticsDraft(location.state), [location.state]);
+  const [isFormOpen, setIsFormOpen] = useState(Boolean(initialDraft.openForm));
+  const [linkedConditionId, setLinkedConditionId] = useState(initialDraft.conditionId || '');
+  const [recordType, setRecordType] = useState<DiagnosticRecordType>(
+    () => initialDraft.diagnostic?.recordType || 'diagnosis'
+  );
+  const [diagnosisDate, setDiagnosisDate] = useState(
+    () => initialDraft.diagnostic?.diagnosisDate || toLocalYmd(new Date())
+  );
+  const [diagnosisName, setDiagnosisName] = useState(() => initialDraft.diagnostic?.diagnosisName || '');
+  const [hospitalName, setHospitalName] = useState(() => initialDraft.diagnostic?.hospitalName || '');
+  const [department, setDepartment] = useState(() => initialDraft.diagnostic?.department || '');
+  const [amountKrw, setAmountKrw] = useState(() =>
+    initialDraft.diagnostic?.amountKrw !== undefined ? String(initialDraft.diagnostic.amountKrw) : ''
+  );
+  const [notes, setNotes] = useState(() => initialDraft.diagnostic?.notes || '');
+  const [consultNotes, setConsultNotes] = useState(() => initialDraft.diagnostic?.consultNotes || '');
+  const [claimDeadlineYears, setClaimDeadlineYears] = useState(
+    () => initialDraft.diagnostic?.claimDeadlineYears || 3
+  );
+  const [draftPhotos, setDraftPhotos] = useState<string[]>(
+    () => initialDraft.diagnostic?.photoDrafts || []
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [invalidField, setInvalidField] = useState<'diagnosisDate' | 'diagnosisName' | null>(null);
@@ -190,12 +203,14 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
   }, [enrichedRecords]);
 
   const resetForm = () => {
+    setRecordType('diagnosis');
     setDiagnosisDate(toLocalYmd(new Date()));
     setDiagnosisName('');
     setHospitalName('');
     setDepartment('');
     setAmountKrw('');
     setNotes('');
+    setConsultNotes('');
     setClaimDeadlineYears(3);
     setLinkedConditionId('');
     setDraftPhotos([]);
@@ -252,12 +267,14 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
       const parsedAmount = amountKrw.trim() ? Number(amountKrw.replace(/,/g, '')) : undefined;
       await addDiagnosticRecord({
         conditionId: linkedConditionId || undefined,
+        recordType,
         diagnosisDate,
         diagnosisName: diagnosisName.trim(),
         hospitalName: hospitalName.trim(),
         department: department.trim(),
         amountKrw: parsedAmount && !Number.isNaN(parsedAmount) ? parsedAmount : undefined,
         notes: notes.trim(),
+        consultNotes: consultNotes.trim() || undefined,
         photoIds,
         claimStatus: 'pending',
         claimDeadlineYears,
