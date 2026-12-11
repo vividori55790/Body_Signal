@@ -81,7 +81,7 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
               triggerHaptic();
               navigate('/history?group=unassigned');
             }}
-            className="shrink-0 min-h-[2.25rem] px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-fluid-meta font-bold inline-flex items-center gap-1 shadow-sm"
+            className="ui-btn-warn shrink-0 min-h-[2.25rem]"
           >
             <FolderPlus size={13} /> {isEn ? 'Group' : '분류하기'}
           </button>

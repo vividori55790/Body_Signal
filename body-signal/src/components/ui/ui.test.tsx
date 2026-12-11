@@ -58,7 +58,8 @@ describe('UI Design System Primitives (v3.0.0 [10-2])', () => {
   it('renders AmbientBackdrop living light orbs and supports lockScreenAnimationEnabled setting', () => {
     const { container } = render(<AmbientBackdrop variant="app" />);
     expect(screen.getByTestId('ambient-backdrop')).toBeInTheDocument();
-    expect(container.querySelectorAll('.ambient-orb')).toHaveLength(3);
+    expect(container.querySelectorAll('.ambient-orb').length).toBeGreaterThanOrEqual(3);
+    expect(container.querySelector('.ambient-dither')).not.toBeNull();
 
     const defaults = UserSettingsSchema.parse({});
     expect(defaults.lockScreenAnimationEnabled).toBe(true);

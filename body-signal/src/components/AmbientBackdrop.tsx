@@ -40,6 +40,14 @@ export const AmbientBackdrop: React.FC<AmbientBackdropProps> = ({ variant = 'app
           isLock ? 'opacity-75' : 'opacity-80 dark:opacity-80'
         }`}
       />
+      {/* Orb 4: Wide-viewport balancing orb (tablet / laptop / HiDPI >= 768px) */}
+      <div
+        className={`ambient-orb ambient-orb-4 hidden md:block ${
+          isLock ? 'opacity-65' : 'opacity-70 dark:opacity-75'
+        }`}
+      />
+      {/* Subtle optical micro-grain dither preventing 8-bit gradient banding on large/HiDPI monitors */}
+      <div className="ambient-dither" />
     </div>
   );
 };

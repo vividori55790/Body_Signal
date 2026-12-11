@@ -137,14 +137,14 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
     const dayDiagnostics = getDiagnosticsForDate(date);
     if (dayLogs.length === 0) {
       return dayDiagnostics.length > 0
-        ? 'bg-teal-50/70 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 font-bold'
-        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300';
+        ? 'bg-[var(--accent-soft)] text-semantic-accent font-bold'
+        : 'bg-white/25 dark:bg-white/[0.03] text-slate-700 dark:text-slate-200 hover:bg-white/45 dark:hover:bg-white/[0.07]';
     }
 
     const maxInt = Math.max(...dayLogs.map((l) => l.intensity));
-    if (maxInt >= 8) return 'bg-rose-100 dark:bg-rose-950/70 border-rose-300 text-rose-700 dark:text-rose-300 font-bold';
-    if (maxInt >= 5) return 'bg-amber-100 dark:bg-amber-950/70 border-amber-300 text-amber-700 dark:text-amber-300 font-bold';
-    return 'bg-emerald-100 dark:bg-emerald-950/70 border-emerald-300 text-emerald-700 dark:text-emerald-300 font-bold';
+    if (maxInt >= 8) return 'bg-rose-500/20 dark:bg-rose-500/25 text-rose-700 dark:text-rose-200 font-bold';
+    if (maxInt >= 5) return 'bg-amber-400/25 dark:bg-amber-500/25 text-amber-800 dark:text-amber-200 font-bold';
+    return 'bg-emerald-400/24 dark:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 font-bold';
   };
 
   const selectedDateLogs = getLogsForDate(selectedDate);
@@ -230,7 +230,7 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
 
         <div className="grid grid-cols-7">
           {startPad.map((_, i) => (
-            <div key={`pad-${i}`} className="aspect-square bg-[var(--surface-muted)]/35" />
+            <div key={`pad-${i}`} className="aspect-square bg-white/10 dark:bg-white/[0.015] border border-white/30 dark:border-white/[0.06]" />
           ))}
 
           {days.map((day) => {
@@ -248,7 +248,7 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                 }}
                 className={`${
                   viewMode === 'week' ? 'min-h-[5.5rem] p-1.5' : 'min-h-[3rem] aspect-square p-1'
-                } border border-slate-100/80 dark:border-slate-800/60 relative cursor-pointer transition-all flex flex-col justify-between ${getDayColor(
+                } border border-white/35 dark:border-white/[0.07] relative cursor-pointer transition-all flex flex-col justify-between ${getDayColor(
                   day
                 )} ${isSelected ? 'ring-2 ring-[var(--accent)] z-10 scale-[0.97] shadow-sm rounded-lg' : ''}`}
               >

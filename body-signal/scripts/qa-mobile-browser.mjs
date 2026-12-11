@@ -160,7 +160,7 @@ async function main() {
     const noTrustOnDash = !/로컬 암호화|Local Encrypted|AES-256/i.test(headerText);
     record(
       'Dashboard ambient backdrop & clean header (no TrustBadge)',
-      ambientCount === 3 && noTrustOnDash,
+      ambientCount >= 3 && noTrustOnDash,
       `orbs=${ambientCount}, header="${headerText.replace(/\s+/g, ' ')}"`
     );
     await checkNoHorizontalOverflow(page, 'Dashboard Light');
@@ -316,6 +316,34 @@ async function main() {
     await page.waitForTimeout(300);
     await checkNoHorizontalOverflow(page, 'Dashboard ~188% font scale');
     await page.screenshot({ path: path.join(OUT_DIR, '11-dashboard-large-font.png') });
+
+    // 9. HiDPI Tablet / Laptop Viewport Adaptive Ambience & Blur Check (1280x800)
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '';
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(350);
+    const desktopMetrics = await page.evaluate(() => {
+      const rootStyle = getComputedStyle(document.documentElement);
+      const orb1 = document.querySelector('.ambient-orb-1');
+      const orb4 = document.querySelector('.ambient-orb-4');
+      return {
+        morphBlur: rootStyle.getPropertyValue('--morph-blur').trim(),
+        orb1Width: orb1 ? Math.round(orb1.getBoundingClientRect().width) : 0,
+        orb4Visible: orb4 ? getComputedStyle(orb4).display !== 'none' : false,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      };
+    });
+    record(
+      'HiDPI Laptop/Tablet dynamic ambience & blur scaling (1280x800)',
+      desktopMetrics.morphBlur.includes('24px') &&
+        desktopMetrics.orb1Width >= 500 &&
+        desktopMetrics.orb4Visible &&
+        desktopMetrics.scrollWidth <= desktopMetrics.innerWidth + 2,
+      JSON.stringify(desktopMetrics)
+    );
+    await page.screenshot({ path: path.join(OUT_DIR, '12-desktop-hidpi-dark.png') });
 
     // Console & runtime error gate
     record('Zero console.error messages', consoleErrors.length === 0, consoleErrors.join(' | '));

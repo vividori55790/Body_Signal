@@ -513,7 +513,7 @@ export const DashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={openGroupModal}
-              className="shrink-0 min-h-[2.25rem] px-3.5 py-2 rounded-xl bg-amber-600/95 hover:bg-amber-500 text-white text-fluid-meta font-extrabold inline-flex items-center gap-1 shadow-md border border-white/25"
+              className="ui-btn-warn shrink-0 min-h-[2.25rem]"
             >
               <FolderPlus size={14} /> {isEn ? 'Group' : '분류하기'}
             </button>

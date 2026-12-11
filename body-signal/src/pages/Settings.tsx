@@ -721,7 +721,7 @@ export const SettingsPage: React.FC = () => {
                     role="radio"
                     aria-checked={active}
                     onClick={() => setThemeAccent(opt.id as ThemeAccentId)}
-                    className={`ui-btn-secondary justify-start min-h-[2.375rem] px-2.5 py-2 ${
+                    className={`ui-glass-chip justify-start ${
                       active ? '!bg-[var(--accent-soft)] !border-[var(--accent-ring)] text-semantic-accent' : ''
                     }`}
                   >

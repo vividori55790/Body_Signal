@@ -171,7 +171,7 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
                   : condition?.label || (isEn ? 'Unspecified' : '미지정')}
               </h3>
               {isNewType && (
-                <span className="ui-badge bg-blue-600 text-white uppercase">
+                <span className="ui-badge bg-blue-600/80 text-white border border-white/30 uppercase">
                   {t('firstOccurrence')}
                 </span>
               )}
@@ -881,7 +881,7 @@ export const HistoryPage: React.FC<{ initialTab?: 'list' | 'calendar' | 'diagnos
                 <button
                   type="button"
                   onClick={() => startGroupingMode('unassigned')}
-                  className="shrink-0 min-h-[2.25rem] px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-fluid-meta font-bold inline-flex items-center gap-1 shadow-sm"
+                  className="ui-btn-warn shrink-0 min-h-[2.25rem]"
                 >
                   <FolderPlus size={14} /> {isEn ? 'Group' : '질병으로 묶기'}
                 </button>

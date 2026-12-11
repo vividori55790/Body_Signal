@@ -10,29 +10,33 @@
       radial-gradient(circle at 88% 28%, rgba(56, 189, 248, 0.16) 0%, transparent 44%),
       radial-gradient(circle at 18% 78%, var(--accent-soft) 0%, transparent 48%),
       linear-gradient(180deg, #edf3f9 0%, #e4ecf5 100%);
-    /* Single-Source-of-Truth Unified Glassmorphism Tokens */
-    --morph-blur: blur(12px) saturate(1.32);
-    --morph-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.56) 100%);
-    --morph-bg-elevated: linear-gradient(180deg, rgba(255, 255, 255, 0.84) 0%, rgba(255, 255, 255, 0.64) 100%);
-    --morph-bg-muted: rgba(226, 234, 244, 0.52);
-    --morph-border: rgba(255, 255, 255, 0.76);
-    --morph-border-subtle: rgba(148, 163, 184, 0.3);
-    --morph-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92);
-    --morph-highlight-accent: inset 0 1px 0 rgba(255, 255, 255, 0.36);
-    --morph-recessed: inset 0 1px 2px rgba(15, 23, 42, 0.08);
-    --morph-shadow: 0 2px 6px rgba(15, 23, 42, 0.05), 0 12px 28px -12px rgba(15, 23, 42, 0.14);
-    --morph-shadow-elevated: 0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 18px 36px -12px rgba(15, 23, 42, 0.2);
+    /* Single-Source-of-Truth Reference Glassmorphism Tokens (Top/Bottom Panel DNA) */
+    --morph-blur: blur(16px) saturate(1.42);
+    --morph-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.42) 100%);
+    --morph-bg-elevated: linear-gradient(180deg, rgba(255, 255, 255, 0.66) 0%, rgba(255, 255, 255, 0.5) 100%);
+    --morph-bg-muted: rgba(255, 255, 255, 0.3);
+    --morph-bg-nested: linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.3) 100%);
+    --morph-bg-accent: color-mix(in srgb, var(--accent) 80%, transparent);
+    --morph-bg-warn: rgba(217, 119, 6, 0.82);
+    --morph-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(0, 0, 0, 0.06) 100%);
+    --morph-border: rgba(255, 255, 255, 0.72);
+    --morph-border-subtle: rgba(255, 255, 255, 0.52);
+    --morph-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --morph-highlight-accent: inset 0 1px 0 rgba(255, 255, 255, 0.42);
+    --morph-recessed: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+    --morph-shadow: 0 2px 8px rgba(15, 23, 42, 0.05), 0 12px 30px -12px rgba(15, 23, 42, 0.14);
+    --morph-shadow-elevated: 0 4px 14px -2px rgba(15, 23, 42, 0.08), 0 18px 38px -12px rgba(15, 23, 42, 0.2);
 
-    --surface: rgba(255, 255, 255, 0.72);
-    --surface-elevated: rgba(255, 255, 255, 0.8);
+    --surface: rgba(255, 255, 255, 0.54);
+    --surface-elevated: rgba(255, 255, 255, 0.64);
     --surface-muted: var(--morph-bg-muted);
     --surface-tactile: var(--morph-bg);
     --surface-elevated-glass: var(--morph-bg-elevated);
-    --surface-glass: rgba(255, 255, 255, 0.74);
+    --surface-glass: rgba(255, 255, 255, 0.56);
     --surface-highlight: var(--morph-highlight);
     --surface-recessed-shadow: var(--morph-recessed);
     --on-surface: #0f172a;
-    --on-surface-muted: #4b5c73;
+    --on-surface-muted: #42536a;
     --border-subtle: var(--morph-border-subtle);
     --border-glass: var(--morph-border);
     --shadow-card: var(--morph-shadow);
@@ -62,28 +66,32 @@
       radial-gradient(circle at 86% 26%, rgba(56, 189, 248, 0.13) 0%, transparent 44%),
       radial-gradient(circle at 20% 80%, var(--accent-soft) 0%, transparent 50%),
       linear-gradient(180deg, #060d1b 0%, #030711 100%);
-    --morph-blur: blur(12px) saturate(1.32);
-    --morph-bg: linear-gradient(180deg, rgba(30, 41, 59, 0.64) 0%, rgba(15, 23, 42, 0.52) 100%);
-    --morph-bg-elevated: linear-gradient(180deg, rgba(36, 50, 74, 0.74) 0%, rgba(15, 23, 42, 0.62) 100%);
-    --morph-bg-muted: rgba(15, 23, 42, 0.48);
-    --morph-border: rgba(148, 163, 184, 0.26);
-    --morph-border-subtle: rgba(148, 163, 184, 0.2);
-    --morph-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-    --morph-highlight-accent: inset 0 1px 0 rgba(255, 255, 255, 0.28);
-    --morph-recessed: inset 0 1px 3px rgba(2, 6, 23, 0.5);
-    --morph-shadow: 0 2px 6px rgba(2, 6, 23, 0.45), 0 12px 28px -10px rgba(2, 6, 23, 0.75);
-    --morph-shadow-elevated: 0 6px 16px rgba(2, 6, 23, 0.58), 0 22px 40px -12px rgba(2, 6, 23, 0.88);
+    --morph-blur: blur(16px) saturate(1.42);
+    --morph-bg: linear-gradient(180deg, rgba(26, 37, 58, 0.54) 0%, rgba(12, 19, 34, 0.44) 100%);
+    --morph-bg-elevated: linear-gradient(180deg, rgba(34, 48, 74, 0.64) 0%, rgba(15, 23, 42, 0.54) 100%);
+    --morph-bg-muted: rgba(255, 255, 255, 0.05);
+    --morph-bg-nested: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.04) 100%);
+    --morph-bg-accent: color-mix(in srgb, var(--accent) 78%, transparent);
+    --morph-bg-warn: rgba(217, 119, 6, 0.76);
+    --morph-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.03) 55%, rgba(0, 0, 0, 0.1) 100%);
+    --morph-border: rgba(255, 255, 255, 0.15);
+    --morph-border-subtle: rgba(255, 255, 255, 0.1);
+    --morph-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    --morph-highlight-accent: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    --morph-recessed: inset 0 1px 3px rgba(2, 6, 23, 0.42);
+    --morph-shadow: 0 2px 8px rgba(2, 6, 23, 0.44), 0 12px 30px -10px rgba(2, 6, 23, 0.74);
+    --morph-shadow-elevated: 0 6px 18px rgba(2, 6, 23, 0.56), 0 22px 42px -12px rgba(2, 6, 23, 0.86);
 
-    --surface: rgba(15, 23, 42, 0.64);
-    --surface-elevated: rgba(22, 34, 56, 0.74);
+    --surface: rgba(15, 23, 42, 0.52);
+    --surface-elevated: rgba(22, 34, 56, 0.62);
     --surface-muted: var(--morph-bg-muted);
     --surface-tactile: var(--morph-bg);
     --surface-elevated-glass: var(--morph-bg-elevated);
-    --surface-glass: rgba(15, 23, 42, 0.72);
+    --surface-glass: rgba(15, 23, 42, 0.56);
     --surface-highlight: var(--morph-highlight);
     --surface-recessed-shadow: var(--morph-recessed);
     --on-surface: #f1f5f9;
-    --on-surface-muted: #9fb0c7;
+    --on-surface-muted: #a6b7cf;
     --border-subtle: var(--morph-border-subtle);
     --border-glass: var(--morph-border);
     --shadow-card: var(--morph-shadow);
@@ -286,10 +294,13 @@
   transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 120ms ease;
 }
 .ui-segmented-btn-active {
-  background: var(--accent);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(0, 0, 0, 0.06) 100%);
+  background-color: var(--morph-bg-accent);
+  background-image: var(--morph-sheen);
   color: var(--accent-contrast);
-  box-shadow: var(--morph-highlight-accent), 0 4px 12px -4px var(--accent-ring);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: var(--morph-highlight-accent), 0 4px 14px -4px var(--accent-ring);
+  -webkit-backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-blur);
 }
 .ui-pill {
   display: inline-flex;
@@ -317,10 +328,10 @@
   transform: scale(0.97);
 }
 .ui-pill-active {
-  background: var(--accent);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(0, 0, 0, 0.06) 100%);
+  background-color: var(--morph-bg-accent);
+  background-image: var(--morph-sheen);
   color: var(--accent-contrast);
-  border-color: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.36);
   box-shadow: var(--morph-highlight-accent), 0 6px 16px -6px var(--accent-ring);
 }
 .ui-btn-primary {
@@ -337,11 +348,11 @@
   text-align: center;
   word-break: keep-all;
   overflow-wrap: break-word;
-  background-color: var(--accent);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(0, 0, 0, 0.06) 100%);
+  background-color: var(--morph-bg-accent);
+  background-image: var(--morph-sheen);
   color: var(--accent-contrast);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: var(--morph-highlight-accent), 0 8px 20px -8px var(--accent-ring);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow: var(--morph-highlight-accent), 0 8px 22px -8px var(--accent-ring);
   -webkit-backdrop-filter: var(--morph-blur);
   backdrop-filter: var(--morph-blur);
   transition: transform 120ms ease, filter 140ms ease, opacity 140ms ease;
@@ -352,6 +363,32 @@
 .ui-btn-primary:disabled {
   opacity: 0.45;
   box-shadow: none;
+}
+.ui-btn-warn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.95rem;
+  border-radius: 0.875rem;
+  font-size: var(--text-meta);
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  background-color: var(--morph-bg-warn);
+  background-image: var(--morph-sheen);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow: var(--morph-highlight-accent), 0 8px 20px -8px rgba(217, 119, 6, 0.55);
+  -webkit-backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-blur);
+  transition: transform 120ms ease, filter 140ms ease;
+}
+.ui-btn-warn:active {
+  transform: scale(0.98);
 }
 .ui-btn-secondary {
   display: inline-flex;
@@ -378,6 +415,27 @@
 .ui-btn-secondary:active {
   transform: scale(0.98);
 }
+.ui-glass-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.375rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.875rem;
+  font-size: var(--text-meta);
+  font-weight: 700;
+  line-height: 1.25;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  background: var(--morph-bg-nested);
+  color: var(--on-surface);
+  border: 1px solid var(--morph-border-subtle);
+  box-shadow: var(--morph-highlight);
+  transition: transform 120ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+.ui-glass-chip:active {
+  transform: scale(0.98);
+}
 .ui-input {
   width: 100%;
   min-height: 2.625rem;
@@ -401,13 +459,14 @@
   align-items: center;
   gap: 0.25rem;
   max-width: 100%;
-  padding: 0.15rem 0.5rem;
+  padding: 0.18rem 0.55rem;
   border-radius: 9999px;
   font-size: var(--text-meta);
   font-weight: 700;
   line-height: 1.25;
   word-break: keep-all;
   overflow-wrap: break-word;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 .ui-toggle-on {
   background-color: var(--accent);
@@ -459,36 +518,100 @@
   gap: 0.375rem;
 }
 
-/* Living GPU-composited Ambient Light Orbs (whisper-slow multi-shape drift) */
+/* Resolution-Adaptive Glassmorphism Scaling (Mobile -> Tablet -> Laptop/HiDPI) */
+@media (min-width: 768px) {
+  :root,
+  html.dark {
+    --morph-blur: blur(20px) saturate(1.48);
+  }
+}
+@media (min-width: 1280px) {
+  :root,
+  html.dark {
+    --morph-blur: blur(24px) saturate(1.54);
+  }
+}
+
+/* Living GPU-composited Ambient Light Orbs (viewport-proportional + multi-stop Gaussian falloff for HiDPI) */
 .ambient-orb {
   position: absolute;
   border-radius: 9999px;
   will-change: transform, opacity;
   pointer-events: none;
+  backface-visibility: hidden;
 }
 .ambient-orb-1 {
-  top: -14%;
+  top: -16%;
   left: -18%;
-  width: 24rem;
-  height: 24rem;
-  background: radial-gradient(circle at 45% 45%, var(--accent-ambient-strong) 0%, var(--accent-soft) 36%, transparent 72%);
+  width: clamp(24rem, 56vmax, 66rem);
+  height: clamp(24rem, 56vmax, 66rem);
+  background: radial-gradient(
+    circle at 46% 46%,
+    var(--accent-ambient-strong) 0%,
+    var(--accent-soft) 26%,
+    color-mix(in srgb, var(--accent-soft) 45%, transparent) 48%,
+    color-mix(in srgb, var(--accent-soft) 14%, transparent) 66%,
+    transparent 78%
+  );
   animation: ambientDriftOne 24s ease-in-out infinite alternate;
 }
 .ambient-orb-2 {
-  top: 26%;
-  right: -22%;
-  width: 22rem;
-  height: 26rem;
-  background: radial-gradient(ellipse at 50% 50%, var(--ambient-orb-secondary) 0%, transparent 70%);
+  top: 22%;
+  right: -20%;
+  width: clamp(22rem, 52vmax, 60rem);
+  height: clamp(26rem, 56vmax, 64rem);
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    var(--ambient-orb-secondary) 0%,
+    color-mix(in srgb, var(--ambient-orb-secondary) 52%, transparent) 28%,
+    color-mix(in srgb, var(--ambient-orb-secondary) 18%, transparent) 52%,
+    transparent 76%
+  );
   animation: ambientDriftTwo 31s ease-in-out infinite alternate;
 }
 .ambient-orb-3 {
-  bottom: -16%;
-  left: 6%;
-  width: 26rem;
-  height: 20rem;
-  background: radial-gradient(ellipse at 50% 50%, var(--accent-soft) 0%, var(--ambient-orb-tertiary) 38%, transparent 72%);
+  bottom: -18%;
+  left: 4%;
+  width: clamp(26rem, 60vmax, 68rem);
+  height: clamp(20rem, 48vmax, 56rem);
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    var(--accent-soft) 0%,
+    var(--ambient-orb-tertiary) 30%,
+    color-mix(in srgb, var(--ambient-orb-tertiary) 24%, transparent) 54%,
+    transparent 76%
+  );
   animation: ambientDriftThree 37s ease-in-out infinite alternate;
+}
+.ambient-orb-4 {
+  top: -10%;
+  right: 8%;
+  width: clamp(24rem, 48vmax, 56rem);
+  height: clamp(24rem, 48vmax, 56rem);
+  background: radial-gradient(
+    circle at 50% 50%,
+    var(--ambient-orb-tertiary) 0%,
+    color-mix(in srgb, var(--accent-soft) 42%, transparent) 32%,
+    transparent 74%
+  );
+  animation: ambientDriftTwo 41s ease-in-out infinite alternate-reverse;
+}
+
+/* Ultra-subtle optical micro-grain dither eliminating 8-bit radial banding on Tablet/Laptop/HiDPI displays */
+.ambient-dither {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.016;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 140px 140px;
+}
+@media (min-width: 768px), (min-resolution: 2dppx) {
+  .ambient-dither {
+    opacity: 0.024;
+  }
 }
 
 @keyframes ambientDriftOne {
@@ -622,7 +745,8 @@
   .animate-lock-keypad-rise,
   .ambient-orb-1,
   .ambient-orb-2,
-  .ambient-orb-3 {
+  .ambient-orb-3,
+  .ambient-orb-4 {
     animation: none !important;
   }
 }

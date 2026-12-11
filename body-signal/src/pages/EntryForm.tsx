@@ -763,7 +763,7 @@ export const EntryFormPage: React.FC = () => {
             </h2>
           </div>
 
-          <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+          <div className="ui-segmented auto-grid-3">
             <button
               type="button"
               disabled={activeConditions.length === 0}
@@ -771,10 +771,8 @@ export const EntryFormPage: React.FC = () => {
                 triggerHaptic();
                 setMode('existing');
               }}
-              className={`py-2 text-xs font-bold rounded-lg transition-all ${
-                mode === 'existing'
-                  ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-white shadow-sm'
-                  : 'text-slate-500 disabled:opacity-40'
+              className={`ui-segmented-btn ${
+                mode === 'existing' ? 'ui-segmented-btn-active' : 'disabled:opacity-40'
               }`}
             >
               {t('followUpMode')}
@@ -785,10 +783,8 @@ export const EntryFormPage: React.FC = () => {
                 triggerHaptic();
                 setMode('unassigned');
               }}
-              className={`py-2 text-xs font-bold rounded-lg transition-all ${
-                mode === 'unassigned'
-                  ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-white shadow-sm'
-                  : 'text-slate-500'
+              className={`ui-segmented-btn ${
+                mode === 'unassigned' ? 'ui-segmented-btn-active' : ''
               }`}
             >
               {isEn ? 'Unassigned' : '원인 미상'}
@@ -800,10 +796,8 @@ export const EntryFormPage: React.FC = () => {
                 triggerHaptic();
                 setMode('new');
               }}
-              className={`py-2 text-xs font-bold rounded-lg transition-all ${
-                mode === 'new'
-                  ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-white shadow-sm'
-                  : 'text-slate-500 disabled:opacity-40'
+              className={`ui-segmented-btn ${
+                mode === 'new' ? 'ui-segmented-btn-active' : 'disabled:opacity-40'
               }`}
             >
               {t('newConditionMode')}
