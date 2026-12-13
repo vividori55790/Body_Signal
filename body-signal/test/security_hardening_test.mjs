@@ -564,6 +564,32 @@ const tests = [
       assert.match(historySrc, /flex flex-col gap-2\.5/);
     },
   },
+  {
+    name: 'Standard Security Delegation: age-encryption.org/v1 portable vault & Android OS zero-network (INTERNET tools:node="remove") lock',
+    fn: () => {
+      const manifestXml = read('android/app/src/main/AndroidManifest.xml');
+      assert.match(
+        manifestXml,
+        /android\.permission\.INTERNET"\s+tools:node="remove"/,
+        'AndroidManifest must explicitly strip INTERNET permission via tools:node="remove"'
+      );
+      assert.match(
+        manifestXml,
+        /android\.permission\.ACCESS_NETWORK_STATE"\s+tools:node="remove"/,
+        'AndroidManifest must explicitly strip ACCESS_NETWORK_STATE via tools:node="remove"'
+      );
+
+      const ageVaultSrc = read('src/utils/ageVault.ts');
+      assert.match(ageVaultSrc, /from 'age-encryption'/);
+      assert.match(ageVaultSrc, /age-encryption\.org\/v1/);
+      assert.match(ageVaultSrc, /SAFE_IMAGE_DATA_URI_RE/);
+
+      const settingsSrc = read('src/pages/Settings.tsx');
+      assert.match(settingsSrc, /encryptVaultToAge/);
+      assert.match(settingsSrc, /decryptVaultFromAge/);
+      assert.match(settingsSrc, /age -d body-signal-vault-/);
+    },
+  },
 ];
 
 let passed = 0;

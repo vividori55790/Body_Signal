@@ -50,6 +50,12 @@ import {
   decryptBackupWithPassphrase,
   inspectBackupEnvelope,
 } from '../utils/crypto';
+import {
+  buildPlaintextVaultJson,
+  decryptVaultFromAge,
+  encryptVaultToAge,
+  isAgeEncryptedBytes,
+} from '../utils/ageVault';
 import { CURRENT_SCHEMA_VERSION } from '../types/health';
 import { toLocalYmd } from '../utils/dateUtils';
 import {
@@ -169,7 +175,11 @@ export const SettingsPage: React.FC = () => {
   const [backupPassphrase, setBackupPassphrase] = useState('');
   const [backupPassphraseConfirm, setBackupPassphraseConfirm] = useState('');
   const [backupError, setBackupError] = useState('');
+  const [backupExportFormat, setBackupExportFormat] = useState<'age-binary' | 'age-armored' | 'legacy-v2'>('age-binary');
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [pendingImportRaw, setPendingImportRaw] = useState('');
+  const [pendingImportBytes, setPendingImportBytes] = useState<Uint8Array | null>(null);
+  const [pendingImportKind, setPendingImportKind] = useState<'age' | 'legacy' | null>(null);
   const [importPreviewData, setImportPreviewData] = useState<{
     jsonStr: string;
     conditionsCount: number;
@@ -316,7 +326,10 @@ export const SettingsPage: React.FC = () => {
     setBackupPassphrase('');
     setBackupPassphraseConfirm('');
     setBackupError('');
+    setIsExportingBackup(false);
     setPendingImportRaw('');
+    setPendingImportBytes(null);
+    setPendingImportKind(null);
     setImportPreviewData(null);
   };
 
@@ -354,24 +367,57 @@ export const SettingsPage: React.FC = () => {
       return;
     }
     try {
+      setIsExportingBackup(true);
+      setBackupError('');
       triggerHaptic();
       const { payloadJson, media, settings: currentSettings } = await exportFullBackupBundle();
-      const encryptedContent = await encryptBackupWithPassphrase(payloadJson, backupPassphrase, {
-        format: 'v2',
+      const ymd = toLocalYmd(new Date());
+
+      if (backupExportFormat === 'legacy-v2') {
+        const encryptedContent = await encryptBackupWithPassphrase(payloadJson, backupPassphrase, {
+          format: 'v2',
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          settings: currentSettings,
+          media,
+        });
+        const blob = new Blob([encryptedContent], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `body-signal-encrypted-backup-${ymd}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+        resetBackupModal();
+        showToast(isEn ? 'Legacy v2 encrypted backup downloaded.' : '구버전 v2 암호화 백업이 다운로드되었습니다.');
+        return;
+      }
+
+      const plainVaultJson = buildPlaintextVaultJson(payloadJson, {
         schemaVersion: CURRENT_SCHEMA_VERSION,
         settings: currentSettings,
         media,
       });
-      const blob = new Blob([encryptedContent], { type: 'application/json' });
+      const armored = backupExportFormat === 'age-armored';
+      const ageBytes = await encryptVaultToAge(plainVaultJson, backupPassphrase, { armored });
+      const blob = new Blob([new Uint8Array(ageBytes)], {
+        type: armored ? 'text/plain;charset=utf-8' : 'application/octet-stream',
+      });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `body-signal-encrypted-backup-${toLocalYmd(new Date())}.json`;
+      link.download = armored
+        ? `body-signal-vault-${ymd}.json.age.txt`
+        : `body-signal-vault-${ymd}.json.age`;
       link.click();
       URL.revokeObjectURL(url);
       resetBackupModal();
-      showToast(isEn ? 'AES-256 encrypted backup downloaded.' : 'AES-256 암호화 백업이 다운로드되었습니다.');
+      showToast(
+        isEn
+          ? 'Standard age v1 encrypted vault downloaded (decryptable via `age -d`).'
+          : '표준 age v1 암호화 파일이 다운로드되었습니다 (외부 `age -d` 도구로 독립 복호화 가능).'
+      );
     } catch (err: unknown) {
+      setIsExportingBackup(false);
       setBackupError(getErrorMessage(err, isEn ? 'Failed to create encrypted backup.' : '암호화 백업 생성에 실패했습니다.'));
     }
   };
@@ -426,12 +472,29 @@ export const SettingsPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
+      const arrayBuf = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuf);
+
+      // 1. Standard age-encryption.org/v1 (binary .age or ASCII-armored .age.txt)
+      if (isAgeEncryptedBytes(bytes)) {
+        setPendingImportBytes(bytes);
+        setPendingImportRaw('');
+        setPendingImportKind('age');
+        setBackupPassphrase('');
+        setBackupError('');
+        setBackupModalMode('importDecrypt');
+        return;
+      }
+
+      // 2. Legacy Bignal encrypted JSON or plaintext JSON
+      const text = new TextDecoder('utf-8').decode(bytes);
       const inspection = inspectBackupEnvelope(text);
       const parsed = JSON.parse(text);
 
       if (inspection.isEncrypted) {
         setPendingImportRaw(text);
+        setPendingImportBytes(null);
+        setPendingImportKind('legacy');
         setBackupPassphrase('');
         setBackupError('');
         setBackupModalMode('importDecrypt');
@@ -473,8 +536,18 @@ export const SettingsPage: React.FC = () => {
       return;
     }
     try {
-      const inspection = inspectBackupEnvelope(pendingImportRaw);
-      const decryptedJson = await decryptBackupWithPassphrase(pendingImportRaw, backupPassphrase);
+      let decryptedJson: string;
+      let formatLabel: string;
+
+      if (pendingImportKind === 'age' && pendingImportBytes) {
+        decryptedJson = await decryptVaultFromAge(pendingImportBytes, backupPassphrase);
+        formatLabel = 'age-encryption.org/v1';
+      } else {
+        const inspection = inspectBackupEnvelope(pendingImportRaw);
+        decryptedJson = await decryptBackupWithPassphrase(pendingImportRaw, backupPassphrase);
+        formatLabel = inspection.format === 'bignal-encrypted-backup-v2' ? 'legacy-v2' : 'legacy-v1';
+      }
+
       const data = JSON.parse(decryptedJson);
       if (!data || !Array.isArray(data.conditions) || !Array.isArray(data.logs)) {
         throw new Error(isEn ? 'Decrypted backup data is corrupted.' : '복호화된 백업 데이터가 손상되었습니다.');
@@ -490,7 +563,7 @@ export const SettingsPage: React.FC = () => {
             ? Object.keys(data.encryptedMedia).length
             : 0,
         hasSettings: Boolean(data.settings && typeof data.settings === 'object'),
-        formatLabel: inspection.format === 'bignal-encrypted-backup-v2' ? 'v2' : 'v1',
+        formatLabel,
         isEncrypted: true,
       });
       setBackupError('');
@@ -1382,9 +1455,13 @@ export const SettingsPage: React.FC = () => {
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <Download size={18} className="text-semantic-accent shrink-0" />
               <div className="min-w-0 flex-1">
-                <span className="font-bold text-fluid-body block">{t('exportJson')} (AES-256)</span>
+                <span className="font-bold text-fluid-body block">
+                  {t('exportJson')} (age v1)
+                </span>
                 <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
-                  {isEn ? 'Save passphrase-encrypted backup file' : '암호 설정 후 암호화 파일 저장'}
+                  {isEn
+                    ? 'Standard age-encryption.org/v1 file (decryptable without this app)'
+                    : '외부 표준 age-encryption.org/v1 파일 저장 (앱 없이도 독립 복호화 가능)'}
                 </span>
               </div>
             </div>
@@ -1414,13 +1491,15 @@ export const SettingsPage: React.FC = () => {
               <div className="min-w-0 flex-1">
                 <span className="font-bold text-fluid-body block">{t('importBackup')}</span>
                 <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
-                  {isEn ? 'Decrypt, preview, then restore' : '복호화 및 미리보기 후 복원'}
+                  {isEn
+                    ? 'Supports .age (standard), legacy v2 .json & plaintext'
+                    : '표준 .age 파일, 구버전 v2 .json 및 평문 복원 지원'}
                 </span>
               </div>
             </div>
             <input
               type="file"
-              accept=".json,application/json"
+              accept=".age,.json,.txt,application/octet-stream,application/json,text/plain"
               onClick={() => beginExternalPickerGrace()}
               onChange={handleImportFile}
               className="hidden"
@@ -1443,6 +1522,29 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
           </button>
+        </SurfaceCard>
+
+        {/* Independent Standard Verification Guide (Don't Trust Bignal — Verify Externally) */}
+        <SurfaceCard variant="default" className="space-y-2.5 text-xs">
+          <div className="flex items-center gap-2">
+            <ShieldCheck size={16} className="text-semantic-accent shrink-0" />
+            <h3 className="font-extrabold text-slate-800 dark:text-slate-100">
+              {isEn ? 'Independent Verification (Standard Delegation)' : '표준 위임 · 앱 없이 독립 검증 안내'}
+            </h3>
+          </div>
+          <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+            {isEn
+              ? 'Exports delegate 100% of encryption to the audited age-encryption.org/v1 standard (scrypt + ChaCha20-Poly1305). Even if you stop trusting or uninstall this app, you can decrypt your vault independently:'
+              : '내보내기 암호화는 검증된 외부 표준(age-encryption.org/v1: scrypt + ChaCha20-Poly1305)에 100% 위임됩니다. 이 앱을 신뢰하지 않거나 삭제하더라도 외부 공식 age 도구로 직접 복호화·검증할 수 있습니다:'}
+          </p>
+          <pre className="p-2.5 rounded-xl bg-slate-900/90 text-emerald-300 font-mono text-[10px] overflow-x-auto select-all">
+{`age -d body-signal-vault-YYYY-MM-DD.json.age > vault.json`}
+          </pre>
+          <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            {isEn
+              ? 'Android APK builds explicitly strip INTERNET and ACCESS_NETWORK_STATE permissions at manifest merge time (verifiable via `aapt2 dump permissions`).'
+              : 'Android APK 빌드는 매니페스트 단계에서 INTERNET·ACCESS_NETWORK_STATE 권한을 강제 제거해 OS 수준에서 외부 전송을 차단합니다(`aapt2 dump permissions`로 직접 검증 가능).'}
+          </p>
         </SurfaceCard>
         </div>
       )}
@@ -1647,14 +1749,37 @@ export const SettingsPage: React.FC = () => {
                 <div className="space-y-3">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {isEn
-                      ? 'Enter a passphrase (at least 6 characters) for AES-256 encryption.'
-                      : 'AES-256 암호화에 사용할 암호(6자 이상)를 입력하세요.'}
+                      ? 'Enter a strong passphrase (10+ chars, mix 2+ of letters/numbers/symbols). Standard `age` v1 files decrypt outside this app via `age -d`.'
+                      : '강력한 암호(10자 이상, 영문·숫자·특수문자 중 2종 이상)를 입력하세요. 표준 age v1 파일은 외부 `age -d`로 직접 복호화할 수 있습니다.'}
                   </p>
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-xl ui-segmented text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setBackupExportFormat('age-binary')}
+                      className={`ui-segmented-btn ${backupExportFormat === 'age-binary' ? 'ui-segmented-btn-active' : ''}`}
+                    >
+                      age 표준
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBackupExportFormat('age-armored')}
+                      className={`ui-segmented-btn ${backupExportFormat === 'age-armored' ? 'ui-segmented-btn-active' : ''}`}
+                    >
+                      age 텍스트
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBackupExportFormat('legacy-v2')}
+                      className={`ui-segmented-btn ${backupExportFormat === 'legacy-v2' ? 'ui-segmented-btn-active' : ''}`}
+                    >
+                      구버전 v2
+                    </button>
+                  </div>
                   <input
                     type="password"
                     value={backupPassphrase}
                     onChange={(e) => setBackupPassphrase(e.target.value)}
-                    placeholder={isEn ? 'Enter passphrase' : '백업 암호 입력'}
+                    placeholder={isEn ? 'Enter passphrase (10+ chars)' : '백업 암호 입력 (10자 이상)'}
                     className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
                   />
                   <input
@@ -1668,6 +1793,7 @@ export const SettingsPage: React.FC = () => {
                   <div className="flex gap-2">
                     <button
                       type="button"
+                      disabled={isExportingBackup}
                       onClick={resetBackupModal}
                       className="ui-btn-secondary flex-1"
                     >
@@ -1675,10 +1801,17 @@ export const SettingsPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      disabled={isExportingBackup}
                       onClick={confirmEncryptedExport}
                       className="ui-btn-primary flex-1"
                     >
-                      {isEn ? 'Save Encrypted' : '암호화 저장'}
+                      {isExportingBackup
+                        ? isEn
+                          ? 'Encrypting...'
+                          : '암호화 중...'
+                        : isEn
+                        ? 'Save Encrypted'
+                        : '암호화 저장'}
                     </button>
                   </div>
                 </div>
