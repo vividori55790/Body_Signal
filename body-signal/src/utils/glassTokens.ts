@@ -993,10 +993,7 @@ function buildModeDeclarations(
   const dur3 = Math.round(37 / speedScale);
   const dur4 = Math.round(41 / speedScale);
 
-  const canvasHex = isDark ? backdrop.baseColorDark : backdrop.baseColorLight;
-
   return `
-    --bg-canvas: ${canvasHex};
     --glass-card-radius: ${geom.cardRadiusPx}px;
     --glass-light-angle: ${vec.angleDeg}deg;
     --glass-caustic-dx: ${cDx}px;

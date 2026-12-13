@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DatabaseZap, Sparkles } from 'lucide-react';
+import { DatabaseZap } from 'lucide-react';
 import { useHealth } from '../context/HealthContext';
 import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
@@ -56,13 +56,6 @@ export const DevSeedBar: React.FC = () => {
         <DatabaseZap size={13} />
         <span>{isSeeding ? 'Loading...' : '[DEV] 더미 넣기'}</span>
       </button>
-      <a
-        href="/dev/glass-lab"
-        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-800/95 text-cyan-300 border border-cyan-400/40 text-[11px] font-extrabold shadow-lg hover:bg-slate-800 active:scale-95 transition-all"
-      >
-        <Sparkles size={12} />
-        <span>Glass Lab</span>
-      </a>
     </aside>
   );
 };

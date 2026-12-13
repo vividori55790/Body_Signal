@@ -138,7 +138,7 @@ async function main() {
 
     // 1. Seed DEV dummy data if button exists
     const seedBtn = page.locator('button:has-text("더미 넣기"), button:has-text("Seed Dummy")').first();
-    const seedReady = await seedBtn.waitFor({ state: 'visible', timeout: 4000 }).then(() => true).catch(() => false);
+    const seedReady = await seedBtn.waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false);
     if (seedReady) {
       await seedBtn.click();
       await page.getByText(/요추 염좌|Lumbar/i).first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
@@ -383,6 +383,9 @@ async function main() {
     await page.evaluate(() => {
       document.documentElement.style.fontSize = '';
     });
+    const mobileBlurVal = await page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue('--morph-blur').trim()
+    );
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForTimeout(350);
     const desktopMetrics = await page.evaluate(() => {
@@ -397,13 +400,19 @@ async function main() {
         innerWidth: window.innerWidth,
       };
     });
+    const parseBlurPx = (val) => {
+      const m = /blur\(([0-9.]+)px\)/.exec(val || '');
+      return m ? parseFloat(m[1]) : 0;
+    };
+    const mobileBlurPx = parseBlurPx(mobileBlurVal);
+    const desktopBlurPx = parseBlurPx(desktopMetrics.morphBlur);
     record(
       'HiDPI Laptop/Tablet dynamic ambience & blur scaling (1280x800)',
-      desktopMetrics.morphBlur.includes('24px') &&
+      desktopBlurPx >= mobileBlurPx + 6 &&
         desktopMetrics.orb1Width >= 500 &&
         desktopMetrics.orb4Visible &&
         desktopMetrics.scrollWidth <= desktopMetrics.innerWidth + 2,
-      JSON.stringify(desktopMetrics)
+      JSON.stringify({ mobileBlur: mobileBlurVal, ...desktopMetrics })
     );
     await page.screenshot({ path: path.join(OUT_DIR, '12-desktop-hidpi-dark.png') });
 

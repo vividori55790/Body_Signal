@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
-  ArrowLeft,
   Check,
   ChevronRight,
   Copy,
@@ -12,13 +11,11 @@ import {
   FlaskConical,
   Grid2x2,
   Home,
-  Layers,
   Lightbulb,
   Lock,
   Moon,
   Palette,
   Plus,
-  RefreshCw,
   RotateCcw,
   Save,
   Settings as SettingsIcon,
@@ -29,10 +26,10 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { AmbientBackdrop } from '../components/AmbientBackdrop';
-import { BrandLogo } from '../components/BrandLogo';
+import { OpticalBackdrop as AmbientBackdrop } from './components/OpticalBackdrop';
 import {
   applyGlassTokensToDocument,
+  buildGlassRuntimeStylesheet,
   DEFAULT_GLASS_TOKENS,
   GLASS_PRESETS,
   resolvePrimaryLightVector,
@@ -45,8 +42,8 @@ import {
   type GlassLightSource,
   type GlassModeTokens,
   type GlassTokenConfig,
-} from '../utils/glassTokens';
-import type { ResolvedVisualQuality as VisualQualityTier } from '../utils/visualQuality';
+} from './engine/glassTokens';
+type VisualQualityTier = 'high' | 'balanced' | 'low';
 
 type AccentColor = 'emerald' | 'teal' | 'blue' | 'indigo' | 'rose' | 'amber';
 
@@ -58,8 +55,7 @@ type PreviewWidgetId =
   | 'dashboardCard'
   | 'painScale'
   | 'lockScreen'
-  | 'onboarding'
-  | 'liveIframe';
+  | 'onboarding';
 
 type ControlTab = 'palette2d' | 'lighting' | 'advanced';
 type RefractionOverlayMode = 'none' | 'grid' | 'color-bars' | 'editorial';
@@ -103,7 +99,6 @@ const WIDGET_META: { id: PreviewWidgetId; label: string }[] = [
   { id: 'painScale', label: '통증 NRS 컬러 로거' },
   { id: 'lockScreen', label: '잠금화면 엠블럼/키패드' },
   { id: 'onboarding', label: '초기 온보딩' },
-  { id: 'liveIframe', label: '실제 앱 라이브(iframe)' },
 ];
 
 // ============================================================================
@@ -442,7 +437,7 @@ const SliderRow: React.FC<SliderRowProps> = ({ label, value, min, max, step, uni
 // Main Glass Lab Page (DEV-Only Optical Glass, 2D Palette & Light Studio)
 // ============================================================================
 
-export const GlassLabPage: React.FC = () => {
+export const GlassLabApp: React.FC = () => {
   const [config, setConfig] = useState<GlassTokenConfig>(() =>
     sanitizeGlassTokenConfig(DEFAULT_GLASS_TOKENS)
   );
@@ -464,7 +459,6 @@ export const GlassLabPage: React.FC = () => {
     painScale: true,
     lockScreen: false,
     onboarding: false,
-    liveIframe: false,
   });
 
   // Interactive preview widget states
@@ -486,7 +480,7 @@ export const GlassLabPage: React.FC = () => {
       const ts = sessionStorage.getItem('bignal_glass_lab_just_saved');
       if (ts) {
         sessionStorage.removeItem('bignal_glass_lab_just_saved');
-        return `src/styles/glassTokens.json 저장 & 적용 완료 (${ts})! 실제 앱 및 다음 빌드에 즉시 반영됩니다.`;
+        return `토큰 파일 저장 완료 (${ts})! 실제 앱 및 다음 빌드에 즉시 반영됩니다.`;
       }
     } catch {
       // ignore
@@ -494,9 +488,14 @@ export const GlassLabPage: React.FC = () => {
     return '';
   });
   const [copiedJson, setCopiedJson] = useState(false);
+  const [copiedCss, setCopiedCss] = useState(false);
+  const [targetLabel, setTargetLabel] = useState("src/styles/defaultTokens.json");
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
-  const [iframeKey, setIframeKey] = useState(0);
+
+  useEffect(() => {
+    fetch('/__lab/meta').then((r) => r.json()).then((d) => { if (d?.targetPath) setTargetLabel(d.targetPath); }).catch(() => {});
+  }, []);
 
   // Apply live CSS tokens + SVG optical refraction filters + DOM attributes
   useEffect(() => {
@@ -666,7 +665,7 @@ export const GlassLabPage: React.FC = () => {
     setSaveMessage('');
     try {
       const payload = sanitizeGlassTokenConfig(config);
-      const res = await fetch('/__dev/save-glass-tokens', {
+      const res = await fetch('/__lab/save-tokens', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -682,11 +681,21 @@ export const GlassLabPage: React.FC = () => {
         // ignore
       }
       setSaveState('saved');
-      setSaveMessage(`src/styles/glassTokens.json 저장 & 적용 완료 (${ts})! 실제 앱 및 다음 빌드에 즉시 반영됩니다.`);
-      setIframeKey((k) => k + 1);
+      setSaveMessage(`토큰 파일 저장 완료 (${ts})! 실제 앱 및 다음 빌드에 즉시 반영됩니다.`);
     } catch (err) {
       setSaveState('error');
       setSaveMessage(err instanceof Error ? err.message : '저장 실패');
+    }
+  };
+
+  const handleCopyCss = async () => {
+    try {
+      const css = buildGlassRuntimeStylesheet(sanitizeGlassTokenConfig(config));
+      await navigator.clipboard.writeText(css.trim());
+      setCopiedCss(true);
+      setTimeout(() => setCopiedCss(false), 1800);
+    } catch {
+      // ignore
     }
   };
 
@@ -737,26 +746,20 @@ export const GlassLabPage: React.FC = () => {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-sm font-extrabold tracking-tight">
-                  Bignal 3D Optical Glass &amp; Light Lab
+                  Glass Optics Lab — 3D Optical Glass &amp; Light Studio
                 </h1>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
-                  DEV ONLY · v2 Optics
+                  STANDALONE · v2 Optics
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                2D 팔레트 일괄 튜닝 · 실제 배경 광학 굴절 · 조명 커스텀 · 바닥 코우스틱 투영 → 프로젝트 직접 저장
+                독립 광학 유리 스튜디오 · 2D 팔레트 · 배경 실굴절 · 바닥 투영 · 저장 대상: {targetLabel}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <a
-              href="/"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-700 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              실제 앱 열기
-            </a>
+            <button type="button" onClick={handleCopyCss} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-700 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors">{copiedCss ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}{copiedCss ? "CSS 복사됨" : "CSS 복사"}</button>
             <button
               type="button"
               onClick={() => {
@@ -1463,8 +1466,7 @@ export const GlassLabPage: React.FC = () => {
                     painScale: true,
                     lockScreen: true,
                     onboarding: true,
-                    liveIframe: false,
-                  })
+                                  })
                 }
                 className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
               >
@@ -1880,10 +1882,10 @@ export const GlassLabPage: React.FC = () => {
               {enabledWidgets.lockScreen && (
                 <section className="rounded-2xl overflow-hidden lock-ambient-shell p-5 text-white text-center space-y-4 border border-white/10">
                   <div className="w-16 h-16 mx-auto rounded-3xl lock-emblem-glass flex items-center justify-center">
-                    <BrandLogo size={38} />
+                    <Sparkles className="w-8 h-8 text-emerald-400" />
                   </div>
                   <div>
-                    <h3 className="text-base font-extrabold">Body Signal Vault</h3>
+                    <h3 className="text-base font-extrabold">Optical Glass Vault</h3>
                     <p className="text-xs text-slate-300 mt-0.5">PIN 또는 생체인증으로 금고 잠금 해제</p>
                   </div>
                   <div className="grid grid-cols-3 gap-2 max-w-[220px] mx-auto">
@@ -1916,30 +1918,7 @@ export const GlassLabPage: React.FC = () => {
                 </section>
               )}
 
-              {/* 8. Live Real App Iframe */}
-              {enabledWidgets.liveIframe && (
-                <section className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-extrabold flex items-center gap-1.5">
-                      <Layers className="w-3.5 h-3.5 text-emerald-500" />
-                      실제 앱 라이브 프리뷰 (저장 후 자동 갱신)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setIframeKey((k) => k + 1)}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400"
-                    >
-                      <RefreshCw className="w-3 h-3" /> 새로고침
-                    </button>
-                  </div>
-                  <iframe
-                    key={iframeKey}
-                    title="Body Signal Live App Preview"
-                    src="/"
-                    className="w-full h-[640px] rounded-2xl border border-slate-300 dark:border-slate-700 bg-transparent"
-                  />
-                </section>
-              )}
+              
             </div>
           </div>
         </main>
@@ -1948,4 +1927,4 @@ export const GlassLabPage: React.FC = () => {
   );
 };
 
-export default GlassLabPage;
+export default GlassLabApp;
