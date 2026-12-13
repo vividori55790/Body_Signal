@@ -400,7 +400,7 @@ export const DisclaimerModal: React.FC<DisclaimerModalProps> = ({
 
       {/* Scrollable Legal & Safety Glass Cards */}
       <div className="relative z-10 flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-3 max-w-xl w-full mx-auto">
-        <div className="surface-card-default rounded-2xl !border-amber-400/40 dark:!border-amber-500/35 !bg-amber-500/10 p-4 space-y-1.5">
+        <div className="ui-glass-warn rounded-2xl p-4 space-y-1.5">
           <div className="flex items-center gap-2 text-fluid-body font-extrabold text-amber-800 dark:text-amber-300">
             <AlertTriangle size={16} className="shrink-0" />
             <span>
@@ -416,7 +416,7 @@ export const DisclaimerModal: React.FC<DisclaimerModalProps> = ({
           </p>
         </div>
 
-        <div className="surface-card-default rounded-2xl !border-rose-400/35 dark:!border-rose-500/30 !bg-rose-500/10 p-4 space-y-1.5">
+        <div className="ui-glass-danger rounded-2xl p-4 space-y-1.5">
           <div className="flex items-center gap-2 text-fluid-body font-extrabold text-rose-700 dark:text-rose-300">
             <AlertTriangle size={16} className="shrink-0" />
             <span>{isEn ? '2. Emergency Situations' : '2. 응급 상황 대처'}</span>

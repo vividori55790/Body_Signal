@@ -1,6 +1,21 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const GLASS_TOKENS_PATH = path.resolve(__dirname, 'src/styles/glassTokens.json')
+
+const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+
+function isValidFiniteNumberMap(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false
+  const entries = Object.entries(obj)
+  if (entries.length === 0 || entries.length > 40) return false
+  return entries.every(([, v]) => typeof v === 'number' && Number.isFinite(v))
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
@@ -10,10 +25,70 @@ export default defineConfig(({ command }) => ({
       name: 'bignal-dev-csp-hmr',
       transformIndexHtml(html) {
         if (command !== 'serve') return html
-        return html.replace(
-          "connect-src 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:*;",
-          "connect-src 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*;"
-        )
+        return html
+          .replace(
+            "connect-src 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:*;",
+            "connect-src 'self' http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*;"
+          )
+          .replace("frame-src 'none';", "frame-src 'self';")
+      },
+      configureServer(server) {
+        server.middlewares.use('/__dev/save-glass-tokens', (req, res, next) => {
+          if (req.method !== 'POST') return next()
+          const remote = req.socket?.remoteAddress || ''
+          if (remote && !LOOPBACK_ADDRS.has(remote)) {
+            res.statusCode = 403
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ ok: false, error: 'Loopback access only' }))
+            return
+          }
+          let body = ''
+          req.on('data', (chunk) => {
+            body += String(chunk)
+            if (body.length > 16384) {
+              res.statusCode = 413
+              res.end(JSON.stringify({ ok: false, error: 'Payload too large' }))
+              req.destroy()
+            }
+          })
+          req.on('end', () => {
+            try {
+              const parsed = JSON.parse(body)
+              if (
+                !parsed ||
+                parsed.version !== 1 ||
+                !isValidFiniteNumberMap(parsed.geometry) ||
+                !isValidFiniteNumberMap(parsed.light) ||
+                !isValidFiniteNumberMap(parsed.dark)
+              ) {
+                res.statusCode = 400
+                res.setHeader('Content-Type', 'application/json')
+                res.end(JSON.stringify({ ok: false, error: 'Invalid glassTokens schema' }))
+                return
+              }
+              const formatted = `${JSON.stringify(parsed, null, 2)}\n`
+              fs.writeFileSync(GLASS_TOKENS_PATH, formatted, 'utf8')
+              res.statusCode = 200
+              res.setHeader('Content-Type', 'application/json')
+              res.end(
+                JSON.stringify({
+                  ok: true,
+                  savedAt: new Date().toISOString(),
+                  path: 'src/styles/glassTokens.json',
+                })
+              )
+            } catch (err) {
+              res.statusCode = 400
+              res.setHeader('Content-Type', 'application/json')
+              res.end(
+                JSON.stringify({
+                  ok: false,
+                  error: err instanceof Error ? err.message : 'Failed to save tokens',
+                })
+              )
+            }
+          })
+        })
       },
     },
     react(),

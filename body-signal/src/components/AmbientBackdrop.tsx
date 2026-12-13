@@ -3,25 +3,35 @@ import React from 'react';
 export interface AmbientBackdropProps {
   /** Use 'lock' for deep dark studio ambience on Splash/Lock screens, 'app' for adaptive light/dark pages. */
   variant?: 'app' | 'lock';
+  /** Use 'contained' inside sandbox preview frames instead of fixed full-viewport positioning. */
+  positioning?: 'fixed' | 'contained';
 }
 
 /**
- * GPU-composited living ambient light backdrop.
- * Uses pure radial-gradient orbs animated exclusively with `transform` + `opacity`
- * (no per-frame blur filter repaints) so frosted glassmorphism cards & buttons catch
- * slow, organic light movement at 60fps. Automatically pauses under prefers-reduced-motion.
+ * GPU-composited Dual-Hemisphere Living Ambient Light Backdrop.
+ * Combines:
+ * 1) Overhead Top Key Light (.ambient-top-light) shining down from above
+ * 2) Living GPU-composited radial orbs drifting behind frosted & colored glass
+ * 3) Soft Bottom Rim Up-Light (.ambient-bottom-light) illuminating lower cards & floating nav
+ * 4) Subtle anti-banding micro-grain dither for HiDPI displays
  */
-export const AmbientBackdrop: React.FC<AmbientBackdropProps> = ({ variant = 'app' }) => {
+export const AmbientBackdrop: React.FC<AmbientBackdropProps> = ({
+  variant = 'app',
+  positioning = 'fixed',
+}) => {
   const isLock = variant === 'lock';
 
   return (
     <div
       aria-hidden="true"
       data-testid="ambient-backdrop"
-      className={`pointer-events-none fixed inset-0 overflow-hidden ${
-        isLock ? 'z-0' : 'z-0'
-      }`}
+      className={`pointer-events-none ${
+        positioning === 'contained' ? 'absolute' : 'fixed'
+      } inset-0 overflow-hidden z-0`}
     >
+      {/* Overhead Top Key Light: studio skylight beam descending from top edge */}
+      <div className="ambient-top-light" />
+
       {/* Orb 1: Primary semantic accent aura (top-left sweeping organically) */}
       <div
         className={`ambient-orb ambient-orb-1 ${
@@ -46,6 +56,10 @@ export const AmbientBackdrop: React.FC<AmbientBackdropProps> = ({ variant = 'app
           isLock ? 'opacity-65' : 'opacity-70 dark:opacity-75'
         }`}
       />
+
+      {/* Bottom Rim Up-Light: soft upward glow catching floating capsule nav & lower glass edges */}
+      <div className="ambient-bottom-light" />
+
       {/* Subtle optical micro-grain dither preventing 8-bit gradient banding on large/HiDPI monitors */}
       <div className="ambient-dither" />
     </div>
