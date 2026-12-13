@@ -13,8 +13,52 @@ const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 function isValidFiniteNumberMap(obj) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false
   const entries = Object.entries(obj)
-  if (entries.length === 0 || entries.length > 40) return false
-  return entries.every(([, v]) => typeof v === 'number' && Number.isFinite(v))
+  if (entries.length === 0 || entries.length > 48) return false
+  return entries.every(([k, v]) => {
+    if (k === 'padCoords') {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return false
+      return Object.values(v).every((n) => typeof n === 'number' && Number.isFinite(n))
+    }
+    return typeof v === 'number' && Number.isFinite(v)
+  })
+}
+
+function isValidLightsArray(arr) {
+  if (arr === undefined) return true
+  if (!Array.isArray(arr) || arr.length === 0 || arr.length > 8) return false
+  return arr.every(
+    (l) =>
+      l &&
+      typeof l === 'object' &&
+      typeof l.id === 'string' &&
+      typeof l.name === 'string' &&
+      typeof l.enabled === 'boolean' &&
+      typeof l.color === 'string' &&
+      typeof l.x === 'number' &&
+      Number.isFinite(l.x) &&
+      typeof l.y === 'number' &&
+      Number.isFinite(l.y) &&
+      typeof l.size === 'number' &&
+      Number.isFinite(l.size) &&
+      typeof l.intensity === 'number' &&
+      Number.isFinite(l.intensity)
+  )
+}
+
+function isValidBackdrop(bg) {
+  if (bg === undefined) return true
+  if (!bg || typeof bg !== 'object' || Array.isArray(bg)) return false
+  return (
+    typeof bg.style === 'string' &&
+    typeof bg.baseColorLight === 'string' &&
+    typeof bg.baseColorDark === 'string' &&
+    typeof bg.patternOpacity === 'number' &&
+    Number.isFinite(bg.patternOpacity) &&
+    typeof bg.ambientContrast === 'number' &&
+    Number.isFinite(bg.ambientContrast) &&
+    typeof bg.ditherOpacity === 'number' &&
+    Number.isFinite(bg.ditherOpacity)
+  )
 }
 
 // https://vite.dev/config/
@@ -45,7 +89,7 @@ export default defineConfig(({ command }) => ({
           let body = ''
           req.on('data', (chunk) => {
             body += String(chunk)
-            if (body.length > 16384) {
+            if (body.length > 32768) {
               res.statusCode = 413
               res.end(JSON.stringify({ ok: false, error: 'Payload too large' }))
               req.destroy()
@@ -56,10 +100,12 @@ export default defineConfig(({ command }) => ({
               const parsed = JSON.parse(body)
               if (
                 !parsed ||
-                parsed.version !== 1 ||
+                (parsed.version !== 1 && parsed.version !== 2) ||
                 !isValidFiniteNumberMap(parsed.geometry) ||
                 !isValidFiniteNumberMap(parsed.light) ||
-                !isValidFiniteNumberMap(parsed.dark)
+                !isValidFiniteNumberMap(parsed.dark) ||
+                !isValidLightsArray(parsed.lights) ||
+                !isValidBackdrop(parsed.backdrop)
               ) {
                 res.statusCode = 400
                 res.setHeader('Content-Type', 'application/json')

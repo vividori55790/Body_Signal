@@ -275,7 +275,7 @@
 .border-semantic-accent {
   border-color: var(--accent-ring);
 }
-/* Unified Single-Source Glassmorphism & Colored Glass Surfaces */
+/* Unified Single-Source Physical Optical Glassmorphism & Colored Glass Surfaces */
 .surface-card-default,
 .surface-card-glass {
   background: var(--morph-sheen), var(--morph-bg);
@@ -284,7 +284,7 @@
   border-radius: var(--glass-card-radius);
   box-shadow: var(--morph-highlight), var(--morph-shadow);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-optics, var(--morph-blur));
 }
 .surface-card-elevated {
   background: var(--morph-sheen), var(--morph-bg-elevated);
@@ -293,7 +293,7 @@
   border-radius: var(--glass-card-radius);
   box-shadow: var(--morph-highlight), var(--morph-shadow-elevated);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-optics, var(--morph-blur));
 }
 .surface-card-muted {
   background-color: var(--morph-bg-muted);
@@ -302,38 +302,38 @@
   border-radius: var(--glass-card-radius);
   box-shadow: var(--morph-recessed);
 }
-/* Colored Glass Surface Variants (Stained / Tinted Translucent Glass) */
+/* Colored Glass Surface Variants (Stained / Tinted Optical Glass + Directional Floor Caustics) */
 .ui-glass-accent {
   background-color: var(--morph-bg-accent-soft);
   background-image: var(--glass-colored-sheen);
   border: 1px solid var(--morph-border-accent);
-  box-shadow: var(--morph-highlight-accent), 0 10px 26px -12px var(--morph-glow-accent);
+  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-accent);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-optics, var(--morph-blur));
 }
 .ui-glass-warn {
   background-color: var(--morph-bg-warn-soft);
   background-image: var(--glass-colored-sheen);
   border: 1px solid var(--morph-border-warn);
-  box-shadow: var(--morph-highlight-accent), 0 10px 26px -12px var(--morph-glow-warn);
+  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-warn);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-optics, var(--morph-blur));
 }
 .ui-glass-danger {
   background-color: var(--morph-bg-danger-soft);
   background-image: var(--glass-colored-sheen);
   border: 1px solid var(--morph-border-danger);
-  box-shadow: var(--morph-highlight-accent), 0 10px 26px -12px var(--morph-glow-danger);
+  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-danger);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-optics, var(--morph-blur));
 }
 .ui-glass-success {
   background-color: var(--morph-bg-success-soft);
   background-image: var(--glass-colored-sheen);
   border: 1px solid var(--morph-border-success);
-  box-shadow: var(--morph-highlight-accent), 0 10px 26px -12px var(--morph-glow-success);
+  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-success);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-optics, var(--morph-blur));
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -444,9 +444,9 @@
   background-image: var(--glass-colored-sheen);
   color: var(--accent-contrast);
   border: 1px solid var(--morph-border-accent);
-  box-shadow: var(--morph-highlight-accent), 0 10px 24px -8px var(--morph-glow-accent);
+  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-accent);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-optics, var(--morph-blur));
   transition: transform 120ms ease, filter 140ms ease, opacity 140ms ease;
 }
 .ui-btn-primary:active {
@@ -474,9 +474,9 @@
   background-image: var(--glass-colored-sheen);
   color: #ffffff;
   border: 1px solid var(--morph-border-warn);
-  box-shadow: var(--morph-highlight-accent), 0 10px 24px -8px var(--morph-glow-warn);
+  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-warn);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-optics, var(--morph-blur));
   transition: transform 120ms ease, filter 140ms ease;
 }
 .ui-btn-warn:active {
@@ -500,9 +500,9 @@
   background-image: var(--glass-colored-sheen);
   color: #ffffff;
   border: 1px solid var(--morph-border-danger);
-  box-shadow: var(--morph-highlight-accent), 0 10px 24px -8px var(--morph-glow-danger);
+  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-danger);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-optics, var(--morph-blur));
   transition: transform 120ms ease, filter 140ms ease;
 }
 .ui-btn-danger:active {
@@ -773,6 +773,136 @@ html.dark .ambient-top-light {
   animation: ambientDriftTwo var(--glass-orb-dur-4, 41s) ease-in-out infinite alternate-reverse;
 }
 
+/* Customizable Backdrop Canvas Textures & Optical Refraction Test Overlays */
+.ambient-backdrop-pattern {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+.ambient-backdrop-pattern-studio {
+  background: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.45) 0%, transparent 62%);
+}
+html.dark .ambient-backdrop-pattern-studio {
+  background: radial-gradient(circle at 50% 0%, rgba(148, 163, 184, 0.16) 0%, transparent 62%);
+}
+.ambient-backdrop-pattern-mesh {
+  background-image:
+    radial-gradient(ellipse 68% 42% at 22% 28%, color-mix(in srgb, var(--accent) 44%, transparent) 0%, transparent 72%),
+    radial-gradient(ellipse 62% 48% at 84% 68%, rgba(56, 189, 248, 0.36) 0%, transparent 72%),
+    repeating-linear-gradient(125deg, rgba(255, 255, 255, 0.22) 0px, rgba(255, 255, 255, 0.22) 1px, transparent 1px, transparent 34px);
+}
+html.dark .ambient-backdrop-pattern-mesh {
+  background-image:
+    radial-gradient(ellipse 68% 42% at 22% 28%, color-mix(in srgb, var(--accent) 42%, transparent) 0%, transparent 72%),
+    radial-gradient(ellipse 62% 48% at 84% 68%, rgba(56, 189, 248, 0.34) 0%, transparent 72%),
+    repeating-linear-gradient(125deg, rgba(148, 163, 184, 0.22) 0px, rgba(148, 163, 184, 0.22) 1px, transparent 1px, transparent 34px);
+}
+.ambient-backdrop-pattern-prism-waves {
+  background-image:
+    repeating-linear-gradient(
+      115deg,
+      color-mix(in srgb, var(--accent) 46%, transparent) 0px,
+      rgba(56, 189, 248, 0.38) 38px,
+      rgba(168, 85, 247, 0.34) 76px,
+      rgba(244, 63, 94, 0.28) 114px,
+      transparent 156px
+    );
+}
+.ambient-backdrop-pattern-architectural-grid {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.24) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.24) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+html.dark .ambient-backdrop-pattern-architectural-grid {
+  background-image:
+    linear-gradient(to right, rgba(226, 232, 240, 0.24) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 232, 240, 0.24) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* DEV Glass Lab High-Contrast Refraction Proof Overlays */
+.ambient-refract-test-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.26) 1.5px, transparent 1.5px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.26) 1.5px, transparent 1.5px),
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 32%, transparent) 0%, transparent 45%, rgba(56, 189, 248, 0.32) 100%);
+  background-size: 24px 24px, 24px 24px, 100% 100%;
+}
+html.dark .ambient-refract-test-grid {
+  background-image:
+    linear-gradient(to right, rgba(226, 232, 240, 0.26) 1.5px, transparent 1.5px),
+    linear-gradient(to bottom, rgba(226, 232, 240, 0.26) 1.5px, transparent 1.5px),
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 38%, transparent) 0%, transparent 45%, rgba(56, 189, 248, 0.38) 100%);
+  background-size: 24px 24px, 24px 24px, 100% 100%;
+}
+.ambient-refract-test-bars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.72;
+  background-image: repeating-linear-gradient(
+    -32deg,
+    #10b981 0px,
+    #10b981 18px,
+    #38bdf8 18px,
+    #38bdf8 36px,
+    #6366f1 36px,
+    #6366f1 54px,
+    #f43f5e 54px,
+    #f43f5e 72px,
+    #f59e0b 72px,
+    #f59e0b 90px
+  );
+}
+.ambient-refract-test-editorial {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.ambient-refract-ring-a {
+  position: absolute;
+  top: 10%;
+  left: -8%;
+  width: 240px;
+  height: 240px;
+  border-radius: 9999px;
+  border: 22px solid color-mix(in srgb, var(--accent) 72%, transparent);
+}
+.ambient-refract-ring-b {
+  position: absolute;
+  bottom: 12%;
+  right: -10%;
+  width: 280px;
+  height: 280px;
+  border-radius: 9999px;
+  border: 26px solid rgba(56, 189, 248, 0.62);
+}
+.ambient-refract-stripe {
+  position: absolute;
+  top: 42%;
+  left: -15%;
+  right: -15%;
+  height: 52px;
+  transform: rotate(-14deg);
+  background: linear-gradient(90deg, #f43f5e, #f59e0b, #10b981, #38bdf8, #6366f1);
+  opacity: 0.72;
+}
+
+@keyframes ambientBreathe {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.95);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.1);
+  }
+}
+
 /* Ultra-subtle optical micro-grain dither eliminating 8-bit radial banding on Tablet/Laptop/HiDPI displays */
 .ambient-dither {
   position: absolute;
@@ -898,7 +1028,12 @@ html.dark .ambient-top-light {
 }
 
 /* Adaptive Visual Quality Tiers (data-visual-quality="high" | "balanced" | "low") */
-/* Balanced: Mobile TBDR optimization (~90% fewer GPU blur passes; <5% visual delta) */
+/* Balanced: Mobile TBDR optimization (~90% fewer GPU blur/refraction passes; header/nav keep crisp CSS blur) */
+html[data-visual-quality='balanced'] .surface-card-glass,
+html[data-visual-quality='balanced'] .surface-card-elevated {
+  -webkit-backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-blur);
+}
 html[data-visual-quality='balanced'] .surface-card-default,
 html[data-visual-quality='balanced'] .ui-glass-accent,
 html[data-visual-quality='balanced'] .ui-glass-warn,
