@@ -89,18 +89,15 @@ async function enterPinDigits(page, digits) {
 }
 
 async function completeOnboardingAndSeed(page) {
-  await page.waitForTimeout(800);
-
   const welcomeNext = page.locator('[data-testid="first-launch-next"]');
-  if (await welcomeNext.isVisible().catch(() => false)) {
+  if (await welcomeNext.waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false)) {
     await welcomeNext.click();
-    await page.waitForTimeout(350);
   }
 
   const disclaimerBtn = page
     .locator('button:has-text("동의하고 Bignal 시작하기"), button:has-text("Agree and Start Bignal")')
     .first();
-  if (await disclaimerBtn.isVisible().catch(() => false)) {
+  if (await disclaimerBtn.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false)) {
     const checkboxes = page.locator('input[type="checkbox"]');
     const count = await checkboxes.count();
     for (let i = 0; i < count; i++) {
@@ -110,30 +107,41 @@ async function completeOnboardingAndSeed(page) {
       }
     }
     await disclaimerBtn.click();
-    await page.waitForTimeout(450);
   }
 
   const pinDialog = page.locator('[role="dialog"][aria-labelledby="pin-modal-title"]');
-  if (await pinDialog.isVisible().catch(() => false)) {
+  if (await pinDialog.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false)) {
     await enterPinDigits(page, '258049');
     await page.waitForTimeout(300);
     await enterPinDigits(page, '258049');
-    await page.waitForTimeout(1400);
   }
 
+  const navLocator = page.locator('nav').first();
   const skipBioBtn = page
     .locator('button:has-text("PIN만"), button:has-text("PIN Only"), button:has-text("나중에")')
     .first();
+  await Promise.race([
+    navLocator.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {}),
+    skipBioBtn.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {}),
+  ]);
   if (await skipBioBtn.isVisible().catch(() => false)) {
     await skipBioBtn.click();
-    await page.waitForTimeout(350);
   }
 
-  await page.locator('nav').first().waitFor({ state: 'visible', timeout: 12000 });
+  await navLocator.waitFor({ state: 'visible', timeout: 12000 });
 
   const seedBtn = page.locator('button:has-text("더미 넣기"), button:has-text("Seed Dummy")').first();
   if (await seedBtn.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false)) {
-    await seedBtn.click();
+    await page.waitForTimeout(350);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await seedBtn.click({ timeout: 5000 });
+        break;
+      } catch (err) {
+        if (attempt === 2) throw err;
+        await page.waitForTimeout(400);
+      }
+    }
     await page.getByText(/요추 염좌|Lumbar/i).first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(450);
   }

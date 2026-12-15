@@ -118,7 +118,10 @@ export const LockScreen: React.FC<LockScreenProps> = ({ introSplash = false }) =
 
   if (pendingTwoFactor) {
     return (
-      <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center lock-ambient-shell px-6 text-white">
+      <div
+        data-theme-scope="dark"
+        className="fixed inset-0 z-[9999] flex flex-col items-center justify-center lock-ambient-shell px-6 text-white"
+      >
         <div className="w-full max-w-xs space-y-6 text-center">
           <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl lock-emblem-glass">
             <ShieldCheck size={38} className="text-semantic-accent" />
@@ -242,6 +245,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ introSplash = false }) =
   return (
     <div
       data-testid="lock-screen"
+      data-theme-scope="dark"
       data-morph-stage={morphStage}
       data-animated-entry={introSplash ? 'true' : 'false'}
       className="fixed inset-0 z-[9999] flex flex-col items-center justify-center lock-ambient-shell px-4 text-white overflow-y-auto py-6 select-none"
@@ -448,10 +452,10 @@ export const LockScreen: React.FC<LockScreenProps> = ({ introSplash = false }) =
                     key={i}
                     className={`h-4 w-4 sm:h-5 sm:w-5 rounded-full transition-all duration-200 ${
                       errorMsg || lockoutRemainingMs > 0
-                        ? 'scale-110 bg-rose-500 border-2 border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.9)]'
+                        ? 'scale-110 bg-rose-500 shadow-[0_0_12px_rgba(244,63,94,0.9)]'
                         : pin.length > i
-                        ? 'scale-110 bg-[var(--accent)] border-2 border-white/70 shadow-[0_0_14px_var(--accent-ring)]'
-                        : 'border-2 border-white/20 bg-white/5'
+                        ? 'scale-110 bg-[var(--accent)] shadow-[0_0_14px_var(--accent-ring)]'
+                        : 'bg-white/20'
                     }`}
                   />
                 ))}
@@ -548,7 +552,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ introSplash = false }) =
               onClick={handleDelete}
               className="flex h-[clamp(3.75rem,17vw,4.75rem)] w-[clamp(3.75rem,17vw,4.75rem)] aspect-square items-center justify-center rounded-full lock-key-glass text-slate-300 transition-all duration-150 hover:text-white active:scale-90 active:text-rose-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
             >
-              <Delete size={26} />
+              <Delete size={26} className="-translate-x-0.5" />
             </button>
           </div>
         </>

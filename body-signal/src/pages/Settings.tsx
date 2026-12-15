@@ -851,7 +851,7 @@ export const SettingsPage: React.FC = () => {
                 );
               })}
             </div>
-            <SurfaceCard variant="elevated" padding="sm" accentBorder className="flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-xl bg-[var(--inner-bg)] p-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-fluid-meta font-bold text-slate-700 dark:text-slate-200">
                 {t('themeAccentSetting')}
               </span>
@@ -869,7 +869,7 @@ export const SettingsPage: React.FC = () => {
                   )[settings.themeAccent || 'emerald']
                 )}
               </span>
-            </SurfaceCard>
+            </div>
           </div>
 
           {/* Visual Quality & Adaptive Morphism Tier */}
@@ -1249,7 +1249,7 @@ export const SettingsPage: React.FC = () => {
             )}
 
             {isPinSet && !isBiometricAvailable && !isNativeAndroid && (
-              <div className="p-3.5 bg-[var(--morph-bg-muted)] text-fluid-meta text-slate-500 dark:text-slate-400 leading-relaxed">
+              <div className="p-3.5 bg-[var(--inner-bg)] text-fluid-meta text-slate-500 dark:text-slate-400 leading-relaxed">
                 {isEn
                   ? 'Web Biometric Unlock is disabled on browsers without WebAuthn PRF hardware key derivation so your PIN is never stored beside a plaintext browser key. Native Android APK supports hardware KeyStore biometrics.'
                   : '웹 브라우저 생체인증은 WebAuthn PRF 하드웨어 키 파생이 지원되지 않는 환경에서 평문 키 유출을 막기 위해 비활성화됩니다. Android APK에서는 하드웨어 KeyStore 생체인증을 지원합니다.'}
@@ -1320,7 +1320,7 @@ export const SettingsPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="p-3.5 flex flex-wrap items-center justify-between gap-2.5 bg-[var(--morph-bg-muted)]">
+            <div className="p-3.5 flex flex-wrap items-center justify-between gap-2.5 bg-[var(--inner-bg)]">
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <EyeOff size={18} className="text-slate-500 shrink-0" />
                 <div className="min-w-0 flex-1">

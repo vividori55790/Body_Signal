@@ -646,7 +646,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               </div>
 
               {/* Insurance Deadline Box */}
-              <div className="p-3 rounded-xl surface-card-muted text-fluid-meta flex flex-wrap items-center justify-between gap-2">
+              <div className="p-3 rounded-xl bg-[var(--inner-bg)] text-fluid-meta flex flex-wrap items-center justify-between gap-2">
                 <div className="space-y-0.5 min-w-0 flex-1">
                   <p className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 flex-wrap">
                     <Clock size={12} className="text-semantic-accent shrink-0" />
@@ -761,7 +761,7 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               })()}
 
               {record.notes && (
-                <p className="text-fluid-body text-slate-600 dark:text-slate-300 surface-card-muted p-2.5 rounded-xl">
+                <p className="text-fluid-body text-slate-600 dark:text-slate-300 bg-[var(--inner-bg)] p-2.5 rounded-xl">
                   {record.notes}
                 </p>
               )}

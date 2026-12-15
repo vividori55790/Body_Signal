@@ -10,7 +10,8 @@ export interface EmptyStateProps {
 }
 
 /**
- * Unified empty-state presentation built on muted SurfaceCard.
+ * Unified empty-state presentation built on standard Layer-1 glass SurfaceCard
+ * (auto-downgrades to Layer-2 flush translucent via CSS if ever nested inside another glass card).
  */
 export const EmptyState: React.FC<EmptyStateProps> = ({
   icon,
@@ -21,7 +22,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => {
   return (
     <SurfaceCard
-      variant="muted"
+      variant="default"
       padding="lg"
       className={`text-center flex flex-col items-center justify-center gap-2.5 ${className}`}
     >
@@ -33,7 +34,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       <div className="space-y-1 max-w-xs w-full">
         <p className="text-fluid-body font-bold text-slate-800 dark:text-slate-100">{title}</p>
         {description && (
-          <p className="text-fluid-meta text-slate-500 dark:text-slate-400 leading-relaxed">
+          <p className="text-fluid-meta text-[var(--on-surface-muted)] leading-relaxed">
             {description}
           </p>
         )}

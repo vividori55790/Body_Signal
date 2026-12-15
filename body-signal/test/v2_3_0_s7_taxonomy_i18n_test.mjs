@@ -241,9 +241,11 @@ try {
         assert.match(defaultStrings, /1s Pain Log/);
         assert.match(koStrings, /1초 통증 기록/);
 
+        const tokensCss = fs.readFileSync(path.join(ROOT, 'src/styles/tokens.css'), 'utf8');
         const indexCss = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
-        assert.match(indexCss, /--accent:/);
-        assert.match(indexCss, /\[data-accent=['"]teal['"]\]/);
+        const combinedCss = `${tokensCss}\n${indexCss}`;
+        assert.match(combinedCss, /--accent:/);
+        assert.match(combinedCss, /\[data-accent=['"]teal['"]\]/);
       },
     },
   ];

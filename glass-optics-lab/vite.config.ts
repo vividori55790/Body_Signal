@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BIGNAL_INDEX_CSS = path.resolve(__dirname, '../body-signal/src/index.css');
+const BIGNAL_INDEX_CSS = path.resolve(__dirname, '../body-signal/src/styles/tokens.css');
 const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const START_MARKER = '/* @glass-tokens:start */';
 const END_MARKER = '/* @glass-tokens:end */';
@@ -59,7 +59,7 @@ export default defineConfig({
               }
               if (!fs.existsSync(BIGNAL_INDEX_CSS)) {
                 res.statusCode = 404;
-                res.end(JSON.stringify({ ok: false, error: 'body-signal/src/index.css not found' }));
+                res.end(JSON.stringify({ ok: false, error: 'body-signal/src/styles/tokens.css not found' }));
                 return;
               }
               const current = fs.readFileSync(BIGNAL_INDEX_CSS, 'utf8');
@@ -76,7 +76,7 @@ export default defineConfig({
               fs.writeFileSync(BIGNAL_INDEX_CSS, updated, 'utf8');
               res.statusCode = 200;
               res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ ok: true, targetPath: 'body-signal/src/index.css' }));
+              res.end(JSON.stringify({ ok: true, targetPath: 'body-signal/src/styles/tokens.css' }));
             } catch (err) {
               res.statusCode = 500;
               res.end(JSON.stringify({ ok: false, error: String(err) }));

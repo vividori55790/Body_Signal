@@ -96,7 +96,10 @@ const AppContent: React.FC = () => {
     return (
       <>
         <LockedBackButtonHandler />
-        <main className="relative min-h-screen lock-ambient-shell text-white flex items-center justify-center p-6 overflow-hidden">
+        <main
+          data-theme-scope="dark"
+          className="relative min-h-screen lock-ambient-shell text-white flex items-center justify-center p-6 overflow-hidden"
+        >
           <AmbientBackdrop variant="lock" />
           <div className="relative z-10 w-full max-w-sm rounded-3xl lock-emblem-glass border border-rose-500/40 p-6 text-center space-y-4">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300 text-2xl font-black">
@@ -187,7 +190,10 @@ const AppContent: React.FC = () => {
     return (
       <>
         <LockedBackButtonHandler />
-        <main className="relative min-h-screen lock-ambient-shell text-white flex items-center justify-center p-6 select-none overflow-hidden">
+        <main
+          data-theme-scope="dark"
+          className="relative min-h-screen lock-ambient-shell text-white flex items-center justify-center p-6 select-none overflow-hidden"
+        >
           <AmbientBackdrop variant="lock" />
           <div className="relative z-10 w-full max-w-sm rounded-3xl lock-emblem-glass p-6 space-y-5">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-semantic-accent">
@@ -201,7 +207,7 @@ const AppContent: React.FC = () => {
                 {t('onboardingBiometricDesc')}
               </p>
             </div>
-            <div className="rounded-xl border border-[var(--accent-ring)] bg-[var(--accent-soft)] p-3 flex items-center gap-2.5 text-fluid-meta font-semibold text-semantic-accent">
+            <div className="rounded-xl bg-[var(--accent-soft)] p-3 flex items-center gap-2.5 text-fluid-meta font-semibold text-semantic-accent">
               <ShieldCheck size={16} className="shrink-0" />
               <span>{t('onboardingBiometricPinNote')}</span>
             </div>
@@ -234,7 +240,7 @@ const AppContent: React.FC = () => {
                 type="button"
                 disabled={isEnablingBiometric}
                 onClick={() => setPendingOnboardingPin(null)}
-                className="w-full min-h-[2.75rem] rounded-2xl lock-key-glass text-slate-200 font-bold text-xs disabled:opacity-50"
+                className="ui-btn-secondary w-full min-h-[2.75rem] rounded-2xl text-xs disabled:opacity-50"
               >
                 {t('onboardingPinOnlyBtn')}
               </button>

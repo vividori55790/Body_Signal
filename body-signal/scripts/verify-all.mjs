@@ -53,20 +53,42 @@ function runStaticStandardsGuard() {
     }
   }
 
-  // 2. Single Source of Truth markers in src/index.css
+  // 2. Single Source of Truth markers in src/styles/tokens.css
+  const tokensCssPath = path.join(SRC_DIR, 'styles', 'tokens.css');
   const indexCssPath = path.join(SRC_DIR, 'index.css');
-  const indexCss = fs.readFileSync(indexCssPath, 'utf8');
-  if (!indexCss.includes('/* @glass-tokens:start */') || !indexCss.includes('/* @glass-tokens:end */')) {
-    violations.push('src/index.css missing @glass-tokens:start / @glass-tokens:end SSOT markers');
+  if (!fs.existsSync(tokensCssPath)) {
+    violations.push('src/styles/tokens.css SSOT file is missing');
+  } else {
+    const tokensCss = fs.readFileSync(tokensCssPath, 'utf8');
+    if (!tokensCss.includes('/* @glass-tokens:start */') || !tokensCss.includes('/* @glass-tokens:end */')) {
+      violations.push('src/styles/tokens.css missing @glass-tokens:start / @glass-tokens:end SSOT markers');
+    }
+    if (!tokensCss.includes("[data-theme-scope='dark']")) {
+      violations.push('src/styles/tokens.css missing [data-theme-scope="dark"] overlay scope');
+    }
   }
 
-  // 3. Scan src/ for forbidden patterns
+  // 3. Single-Plane Elevation Guard: nested controls/cards/badges inside Layer-1 glass must strip blur/border/shadow
+  const indexCss = fs.readFileSync(indexCssPath, 'utf8');
+  if (
+    !indexCss.includes(
+      ':is(.surface-card-default, .surface-card-glass, .surface-card-elevated, .ui-glass-warn, .ui-glass-danger, .lock-emblem-glass)'
+    )
+  ) {
+    violations.push('Single-Plane Elevation guard missing unified Layer-1 parent selector in src/index.css');
+  }
+  if (/background-image\s*:\s*var\(--morph-sheen\)/i.test(indexCss)) {
+    violations.push('Single-Plane Elevation violation: --morph-sheen must not be applied to controls');
+  }
+
+  // 4. Scan src/ for forbidden patterns & legacy --morph-* leaks
   const forbiddenPatterns = [
     { name: 'SVG backdrop-filter url(#...)', re: /backdrop-filter\s*:[^;]*url\(#/i },
     { name: 'Runtime glass style injection', re: /bignal-glass-tokens-runtime/ },
     { name: 'Runtime SVG optics injection', re: /bignal-glass-optics-svg/ },
     { name: 'Overhead glare class (.ambient-top-light)', re: /ambient-top-light/ },
     { name: 'Bottom glare class (.ambient-bottom-light)', re: /ambient-bottom-light/ },
+    { name: 'Legacy --morph-* token reference (use --glass-* / --inner-* in tokens.css)', re: /--morph-[a-z0-9-]+/ },
   ];
 
   for (const file of walkFiles(SRC_DIR)) {
@@ -75,6 +97,22 @@ function runStaticStandardsGuard() {
     for (const pat of forbiddenPatterns) {
       if (pat.re.test(text)) {
         violations.push(`${pat.name} found in ${path.relative(ROOT_DIR, file)}`);
+      }
+    }
+    if (file.endsWith('.tsx')) {
+      const lines = text.split(/\r?\n/);
+      let surfaceDepth = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const opens = (line.match(/<SurfaceCard\b/g) || []).length;
+        const closes = (line.match(/<\/SurfaceCard>/g) || []).length;
+        if (surfaceDepth > 0 && opens > 0) {
+          violations.push(`Double-glass nested <SurfaceCard> in ${path.relative(ROOT_DIR, file)}:${i + 1}`);
+        }
+        if (surfaceDepth > 0 && /surface-card-(default|elevated|glass|muted)|ui-glass-(warn|danger)/.test(line)) {
+          violations.push(`Double-glass nested surface class in ${path.relative(ROOT_DIR, file)}:${i + 1}`);
+        }
+        surfaceDepth = Math.max(0, surfaceDepth + opens - closes);
       }
     }
   }

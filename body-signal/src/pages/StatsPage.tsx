@@ -101,7 +101,7 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
         />
 
         <div className="auto-grid-3">
-          <div className="rounded-xl bg-semantic-accent-soft border border-semantic-accent p-3 text-center">
+          <div className="rounded-xl bg-semantic-accent-soft p-3 text-center">
             <span className="text-fluid-meta font-bold block">
               {isEn ? 'Archived' : '기록 종료(보관)'}
             </span>
@@ -111,20 +111,20 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
             </strong>
           </div>
 
-          <div className="rounded-xl surface-card-muted p-3 text-center">
-            <span className="text-fluid-meta font-bold text-slate-500 dark:text-slate-400 block">
+          <div className="rounded-xl bg-[var(--inner-bg)] p-3 text-center">
+            <span className="text-fluid-meta font-bold text-[var(--on-surface-muted)] block">
               {isEn ? 'Lowered Trend' : '점수 하락 추이'}
             </span>
             <strong className="mt-1 block text-fluid-metric font-black text-slate-800 dark:text-slate-100 tabular-nums">
               {metrics.improvedConditionsCount}
-              <span className="text-fluid-meta font-normal text-slate-400">
+              <span className="text-fluid-meta font-normal text-[var(--on-surface-muted)]">
                 /{metrics.comparableConditionsCount}
               </span>
             </strong>
           </div>
 
-          <div className="rounded-xl surface-card-muted p-3 text-center">
-            <span className="text-fluid-meta font-bold text-slate-500 dark:text-slate-400 block">
+          <div className="rounded-xl bg-[var(--inner-bg)] p-3 text-center">
+            <span className="text-fluid-meta font-bold text-[var(--on-surface-muted)] block">
               {isEn ? 'Mean NRS' : '평균 NRS'}
             </span>
             <strong className="mt-1 block text-fluid-metric font-black text-semantic-accent tabular-nums">
@@ -133,7 +133,7 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
           </div>
         </div>
 
-        <div className="rounded-xl surface-card-muted px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-fluid-meta">
+        <div className="rounded-xl bg-[var(--inner-bg)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-fluid-meta">
           <span className="font-bold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5">
             {metrics.overallPainDelta !== null && metrics.overallPainDelta < 0 ? (
               <TrendingDown size={15} className="text-emerald-500 shrink-0" />
@@ -166,10 +166,10 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
         />
 
         <div className="auto-grid-2">
-          <div className="rounded-xl surface-card-muted p-3 flex items-center gap-2.5 min-w-0">
+          <div className="rounded-xl bg-[var(--inner-bg)] p-3 flex items-center gap-2.5 min-w-0">
             <CalendarDays size={18} className="text-semantic-accent shrink-0" />
             <div className="min-w-0 flex-1">
-              <span className="text-fluid-meta text-slate-500 dark:text-slate-400 font-bold block">
+              <span className="text-fluid-meta text-[var(--on-surface-muted)] font-bold block">
                 {isEn ? 'Active Days · Logs' : '기록 일수 · 총 건수'}
               </span>
               <strong className="text-fluid-body font-black block mt-0.5">
@@ -180,10 +180,10 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
             </div>
           </div>
 
-          <div className="rounded-xl surface-card-muted p-3 flex items-center gap-2.5 min-w-0">
+          <div className="rounded-xl bg-[var(--inner-bg)] p-3 flex items-center gap-2.5 min-w-0">
             <Flame size={18} className="text-amber-500 shrink-0" />
             <div className="min-w-0 flex-1">
-              <span className="text-fluid-meta text-slate-500 dark:text-slate-400 font-bold block">
+              <span className="text-fluid-meta text-[var(--on-surface-muted)] font-bold block">
                 {isEn ? 'Streak (Now / Best)' : '연속 기록 (현재/최장)'}
               </span>
               <strong className="text-fluid-body font-black block mt-0.5">
@@ -194,10 +194,10 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
             </div>
           </div>
 
-          <div className="rounded-xl surface-card-muted p-3 flex items-center gap-2.5 min-w-0">
+          <div className="rounded-xl bg-[var(--inner-bg)] p-3 flex items-center gap-2.5 min-w-0">
             <BookOpen size={18} className="text-emerald-500 shrink-0" />
             <div className="min-w-0 flex-1">
-              <span className="text-fluid-meta text-slate-500 dark:text-slate-400 font-bold block">
+              <span className="text-fluid-meta text-[var(--on-surface-muted)] font-bold block">
                 {isEn ? 'Journal Entries' : '건강 일기 작성'}
               </span>
               <strong className="text-fluid-body font-black block mt-0.5">
@@ -206,10 +206,10 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
             </div>
           </div>
 
-          <div className="rounded-xl surface-card-muted p-3 flex items-center gap-2.5 min-w-0">
+          <div className="rounded-xl bg-[var(--inner-bg)] p-3 flex items-center gap-2.5 min-w-0">
             <FileCheck2 size={18} className="text-indigo-500 shrink-0" />
             <div className="min-w-0 flex-1">
-              <span className="text-fluid-meta text-slate-500 dark:text-slate-400 font-bold block">
+              <span className="text-fluid-meta text-[var(--on-surface-muted)] font-bold block">
                 {isEn ? 'Vault Docs · Post-Med Logs' : '보관 진단서 · 복약 후 기록'}
               </span>
               <strong className="text-fluid-body font-black block mt-0.5">
@@ -262,7 +262,7 @@ export const StatsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }
                     triggerHaptic();
                     navigate(`/condition/${item.id}`);
                   }}
-                  className="cursor-pointer rounded-xl surface-card-muted surface-card-interactive px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-fluid-meta"
+                  className="cursor-pointer rounded-xl bg-[var(--inner-bg)] surface-card-interactive px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-fluid-meta"
                 >
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex items-center gap-1.5 flex-wrap">

@@ -288,7 +288,7 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
           </div>
 
           {(hasQuality || hasTriggers || hasRelief || log.radiation || hasRedFlags) && (
-            <div className="rounded-xl surface-card-default p-3 space-y-1.5 text-fluid-meta">
+            <div className="rounded-xl bg-[var(--inner-bg)] p-3 space-y-1.5 text-fluid-meta">
               {hasQuality && (
                 <div>
                   <span className="font-bold text-slate-500 mr-1.5">{isEn ? 'Quality:' : '양상:'}</span>
@@ -396,7 +396,7 @@ const HistoryItem: React.FC<HistoryItemProps> = ({
           )}
 
           {log.notes && (
-            <div className="text-fluid-body text-slate-600 dark:text-slate-300 italic surface-card-default p-2.5 rounded-xl leading-relaxed">
+            <div className="text-fluid-body text-slate-600 dark:text-slate-300 italic bg-[var(--inner-bg)] p-2.5 rounded-xl leading-relaxed">
               &ldquo;{log.notes}&rdquo;
             </div>
           )}

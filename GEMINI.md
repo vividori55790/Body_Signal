@@ -1,7 +1,7 @@
 # P2501_Bignal — Project Invariants & Verification Spec
 
 ## Single Source of Truth (SSOT)
-- Visual tokens & 3D elevation CSS: `body-signal/src/index.css` (`/* @glass-tokens:start..end */`)
+- Visual tokens (2-Layer SSOT): `body-signal/src/styles/tokens.css` (`/* @glass-tokens:start..end */`)
 - Headless domain write layer: `body-signal/src/domain/commands.ts` (`CommandResult<T>`)
 - Unified verification gate: `cd body-signal && npm run verify`
 

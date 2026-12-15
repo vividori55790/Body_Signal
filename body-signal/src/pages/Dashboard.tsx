@@ -115,12 +115,12 @@ const DetailedConditionCard: React.FC<{
               </span>
             )}
             {!isArchived && linkedActiveMeds.length > 0 && (
-              <span className="ui-badge bg-blue-50/85 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/70 dark:border-blue-800/70 shrink-0">
+              <span className="ui-badge bg-blue-500/15 dark:bg-blue-400/20 text-blue-700 dark:text-blue-300 shrink-0">
                 <Pill size={11} /> {linkedActiveMeds.length}
               </span>
             )}
             {!isArchived && lowStockMedCount > 0 && (
-              <span className="ui-badge bg-amber-100/90 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 shrink-0">
+              <span className="ui-badge bg-[var(--inner-warn-bg)] text-[var(--inner-warn-text)] shrink-0">
                 <AlertTriangle size={11} />
                 {isEn ? 'Low stock' : '약 부족'}
               </span>
@@ -133,7 +133,7 @@ const DetailedConditionCard: React.FC<{
               : `${conditionLogs.length}건 · 평균 ${avgIntensity}`}
           </p>
           {latestDiagnosis && (
-            <div className="mt-1.5 ui-badge bg-semantic-accent-soft border border-semantic-accent">
+            <div className="mt-1.5 ui-badge bg-semantic-accent-soft">
               <Calendar size={11} className="shrink-0" />
               <span>
                 {isEn
@@ -208,7 +208,7 @@ const DetailedConditionCard: React.FC<{
       )}
 
       {isExpanded && (
-        <div className="border-t border-semantic-subtle bg-[var(--morph-bg-muted)] p-3.5 space-y-3">
+        <div className="border-t border-semantic-subtle p-3.5 space-y-3">
           <div className="flex flex-wrap justify-between items-center gap-2 text-fluid-meta">
             <span className="text-[var(--on-surface-muted)] font-semibold">
               {isEn ? 'Recent Logs' : '최근 기록'}
@@ -234,7 +234,7 @@ const DetailedConditionCard: React.FC<{
               {recentThreeLogs.map((log) => (
                 <div
                   key={log.id}
-                  className="p-2.5 rounded-xl surface-card-default flex flex-wrap items-center justify-between text-fluid-meta gap-2"
+                  className="p-2.5 rounded-xl bg-[var(--inner-bg)] flex flex-wrap items-center justify-between text-fluid-meta gap-2"
                 >
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="font-black text-slate-800 dark:text-slate-100 tabular-nums">
@@ -700,29 +700,17 @@ export const DashboardPage: React.FC = () => {
         </SurfaceCard>
       )}
 
-      {/* 3. Collapsible 3-Second Quick Logger Drawer (Secondary to Condition Hub) */}
-      <SurfaceCard padding="sm" className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={handleToggleQuickLogger}
-            className="flex-1 text-left flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200"
-          >
-            <span>
-              {isEn ? '3-Second Quick Symptom Log' : '3초 빠른 증상 기록'}
-            </span>
-            <span className="text-[11px] text-semantic-accent inline-flex items-center gap-0.5">
-              {showQuickLogger
-                ? isEn
-                  ? 'Collapse'
-                  : '접기'
-                : isEn
-                ? 'Expand'
-                : '펼치기'}
-              {showQuickLogger ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            </span>
-          </button>
-        </div>
+      {/* 3. Single-Layer Collapsible 3-Second Quick Logger (Standard Morphism) */}
+      <div className="space-y-2">
+        <QuickPainLogger
+          isExpanded={showQuickLogger}
+          onToggleCollapse={handleToggleQuickLogger}
+          onSaved={async () => {
+            setUsedQuickLogger(true);
+            setShowQuickLoggerPrompt(false);
+            await recordCollapsibleDismissal('quickLogger', true);
+          }}
+        />
 
         {showQuickLoggerPrompt && (
           <DefaultClosedSuggestion
@@ -739,17 +727,7 @@ export const DashboardPage: React.FC = () => {
             }}
           />
         )}
-
-        {showQuickLogger && (
-          <QuickPainLogger
-            onSaved={async () => {
-              setUsedQuickLogger(true);
-              setShowQuickLoggerPrompt(false);
-              await recordCollapsibleDismissal('quickLogger', true);
-            }}
-          />
-        )}
-      </SurfaceCard>
+      </div>
 
       {/* 4. Self-Log Trend Summary (Non-Medical Terminology C-01) */}
       {metrics.hasEnoughUsage && (
@@ -772,34 +750,34 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="auto-grid-3 text-center">
-            <div className="rounded-xl surface-card-muted py-2.5 px-2">
-              <span className="text-fluid-meta font-bold text-slate-500 dark:text-slate-400 block">
+            <div className="rounded-xl bg-[var(--inner-bg)] py-2.5 px-2">
+              <span className="text-fluid-meta font-bold text-[var(--on-surface-muted)] block">
                 {isEn ? 'Archived' : '기록 종료(보관)'}
               </span>
               <strong className="text-fluid-section font-black text-semantic-accent tabular-nums">
                 {metrics.archivedConditionsCount}
-                <span className="text-fluid-meta font-normal text-slate-400">
+                <span className="text-fluid-meta font-normal text-[var(--on-surface-muted)]">
                   /{metrics.totalConditions}
                   {isEn ? '' : '개'}
                 </span>
               </strong>
             </div>
 
-            <div className="rounded-xl surface-card-muted py-2.5 px-2">
-              <span className="text-fluid-meta font-bold text-slate-500 dark:text-slate-400 block">
+            <div className="rounded-xl bg-[var(--inner-bg)] py-2.5 px-2">
+              <span className="text-fluid-meta font-bold text-[var(--on-surface-muted)] block">
                 {isEn ? 'Lowered Trend' : '점수 하락 추이'}
               </span>
               <strong className="text-fluid-section font-black text-slate-800 dark:text-slate-100 tabular-nums">
                 {metrics.improvedConditionsCount}
-                <span className="text-fluid-meta font-normal text-slate-400">
+                <span className="text-fluid-meta font-normal text-[var(--on-surface-muted)]">
                   /{metrics.comparableConditionsCount}
                   {isEn ? '' : '개'}
                 </span>
               </strong>
             </div>
 
-            <div className="rounded-xl surface-card-muted py-2.5 px-2">
-              <span className="text-fluid-meta font-bold text-slate-500 dark:text-slate-400 block">
+            <div className="rounded-xl bg-[var(--inner-bg)] py-2.5 px-2">
+              <span className="text-fluid-meta font-bold text-[var(--on-surface-muted)] block">
                 {isEn ? 'Score Delta' : '자가 점수 변화'}
               </span>
               <strong

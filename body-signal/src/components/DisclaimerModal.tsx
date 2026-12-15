@@ -90,10 +90,10 @@ const FirstLaunchWelcome: React.FC<FirstLaunchWelcomeProps> = ({
       <header
         className="relative z-10 px-4 sm:px-5 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-3 border-b"
         style={{
-          background: 'var(--morph-bg)',
-          borderColor: 'var(--morph-border)',
-          backdropFilter: 'var(--morph-blur)',
-          WebkitBackdropFilter: 'var(--morph-blur)',
+          background: 'var(--glass-bg)',
+          borderColor: 'var(--glass-border)',
+          backdropFilter: 'var(--glass-blur)',
+          WebkitBackdropFilter: 'var(--glass-blur)',
         }}
       >
         <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
@@ -246,10 +246,10 @@ const FirstLaunchWelcome: React.FC<FirstLaunchWelcomeProps> = ({
       <footer
         className="relative z-10 border-t px-4 sm:px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom,0px))]"
         style={{
-          background: 'var(--morph-bg)',
-          borderColor: 'var(--morph-border)',
-          backdropFilter: 'var(--morph-blur)',
-          WebkitBackdropFilter: 'var(--morph-blur)',
+          background: 'var(--glass-bg)',
+          borderColor: 'var(--glass-border)',
+          backdropFilter: 'var(--glass-blur)',
+          WebkitBackdropFilter: 'var(--glass-blur)',
         }}
       >
         <div className="max-w-xl mx-auto">
@@ -330,10 +330,10 @@ export const DisclaimerModal: React.FC<DisclaimerModalProps> = ({
       <header
         className="relative z-10 border-b px-4 sm:px-5 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-3.5"
         style={{
-          background: 'var(--morph-bg)',
-          borderColor: 'var(--morph-border)',
-          backdropFilter: 'var(--morph-blur)',
-          WebkitBackdropFilter: 'var(--morph-blur)',
+          background: 'var(--glass-bg)',
+          borderColor: 'var(--glass-border)',
+          backdropFilter: 'var(--glass-blur)',
+          WebkitBackdropFilter: 'var(--glass-blur)',
         }}
       >
         <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
@@ -474,10 +474,10 @@ export const DisclaimerModal: React.FC<DisclaimerModalProps> = ({
       <footer
         className="relative z-10 border-t px-4 sm:px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom,0px))]"
         style={{
-          background: 'var(--morph-bg)',
-          borderColor: 'var(--morph-border)',
-          backdropFilter: 'var(--morph-blur)',
-          WebkitBackdropFilter: 'var(--morph-blur)',
+          background: 'var(--glass-bg)',
+          borderColor: 'var(--glass-border)',
+          backdropFilter: 'var(--glass-blur)',
+          WebkitBackdropFilter: 'var(--glass-blur)',
         }}
       >
         <div className="max-w-xl mx-auto space-y-3">

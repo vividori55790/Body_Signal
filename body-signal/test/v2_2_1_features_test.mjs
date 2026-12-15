@@ -29,7 +29,7 @@ const tests = [
     fn: () => {
       const disclaimerSrc = read('src/components/DisclaimerModal.tsx');
       assert.match(disclaimerSrc, /text-slate-900 dark:text-white/);
-      assert.match(disclaimerSrc, /dark:bg-\[radial-gradient/);
+      assert.match(disclaimerSrc, /app-ambient-shell|dark:bg-\[radial-gradient/);
 
       const logoSrc = read('src/components/BrandLogo.tsx');
       assert.match(logoSrc, /from-emerald-50 via-teal-50 to-white/);
@@ -80,7 +80,7 @@ const tests = [
     name: '6. Version bumped consistently (>= v2.2.1 / versionCode >= 12) and matches Android + Settings',
     fn: () => {
       const pkg = JSON.parse(read('package.json'));
-      assert.match(pkg.version, /^2\.[2-9]\.\d+$/);
+      assert.match(pkg.version, /^(?:2\.[2-9]|3\.\d+)\.\d+$/);
       const gradle = read('android/app/build.gradle');
       const code = Number(gradle.match(/\bversionCode\s+(\d+)/)?.[1] || 0);
       assert.ok(code >= 12, `Expected versionCode >= 12, got ${code}`);

@@ -19,6 +19,7 @@ export const BrandSplash: React.FC<BrandSplashProps> = ({ statusText, isMorphing
   return (
     <div
       data-testid="brand-splash"
+      data-theme-scope="dark"
       data-morphing={isMorphing ? 'true' : 'false'}
       className="fixed inset-0 z-[9999] flex flex-col items-center justify-center lock-ambient-shell px-6 text-white select-none overflow-hidden"
     >
