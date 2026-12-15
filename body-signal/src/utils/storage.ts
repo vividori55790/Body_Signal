@@ -826,6 +826,7 @@ export interface PinMeta {
   secretMode?: VaultSecretMode;
   kdfIterations?: number;
   hwBound?: boolean;
+  hwMode?: 'pepper' | 'hmac';
   sessionSalt?: string;
 }
 

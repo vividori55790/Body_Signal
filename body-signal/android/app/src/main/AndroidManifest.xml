@@ -25,6 +25,7 @@
 
     <application
         android:allowBackup="false"
+        android:allowAudioPlaybackCapture="false"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         tools:targetApi="s"
@@ -65,5 +66,20 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- Deferred to v4: strip unused @capacitor/local-notifications components & Direct Boot surface -->
+        <receiver
+            android:name="com.capacitorjs.plugins.localnotifications.TimedNotificationPublisher"
+            tools:node="remove" />
+        <receiver
+            android:name="com.capacitorjs.plugins.localnotifications.NotificationDismissReceiver"
+            tools:node="remove" />
+        <receiver
+            android:name="com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver"
+            tools:node="remove" />
+        <provider
+            android:name="com.capacitorjs.plugins.localnotifications.LocalNotificationsAssetProvider"
+            android:authorities="${applicationId}.localnotifications.fileprovider"
+            tools:node="remove" />
     </application>
 </manifest>

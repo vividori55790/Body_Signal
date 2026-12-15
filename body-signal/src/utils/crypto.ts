@@ -18,12 +18,22 @@ const KEY_LENGTH_BITS = 256;
 const IV_LENGTH_BYTES = 12; // Standard 96-bit IV for AES-GCM
 const SALT_LENGTH_BYTES = 16;
 
+export type HardwareBindingMode = 'none' | 'pepper' | 'hmac';
+
+export type HardwareHmacProvider = (inputHex: string) => Promise<{
+  hmacHex: string;
+  hardwareBacked?: boolean;
+  strongBox?: boolean;
+}>;
+
 export const SESSION_KEY_TOKEN = '__NON_EXTRACTABLE_SESSION_KEY__';
 let activeSessionCryptoKey: CryptoKey | null = null;
 let activeSessionSaltHex: string | null = null;
 let activeSessionIterations: number = DEFAULT_PBKDF2_ITERATIONS;
 let activeSessionHwBound = false;
+let activeSessionHwMode: HardwareBindingMode = 'none';
 let activeHardwarePepperHex: string | null = null;
+let activeHardwareHmacProvider: HardwareHmacProvider | null = null;
 
 export interface KdfMetadata {
   alg: 'PBKDF2-SHA256';
@@ -39,6 +49,7 @@ export interface EncryptedPackage {
   kdf?: KdfMetadata;
   aad?: string;
   hwBound?: boolean;
+  hwMode?: 'pepper' | 'hmac';
 }
 
 const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[a-z0-9+/=\s]+$/i;
@@ -82,6 +93,38 @@ export function getActiveHardwarePepper(): string | null {
 
 export function hasActiveHardwarePepper(): boolean {
   return activeHardwarePepperHex !== null;
+}
+
+export function setActiveHardwareHmacProvider(provider: HardwareHmacProvider | null): void {
+  activeHardwareHmacProvider = provider;
+}
+
+export function hasActiveHardwareHmacProvider(): boolean {
+  return activeHardwareHmacProvider !== null;
+}
+
+export function getActiveSessionHardwareMode(): HardwareBindingMode {
+  return activeSessionHwMode;
+}
+
+async function resolveHardwareHmacOutputHex(
+  secret: string,
+  saltHex: string,
+  purpose: 'pin-verify' | 'vault-kdf',
+  provider?: HardwareHmacProvider | null
+): Promise<string> {
+  const effectiveProvider = provider ?? activeHardwareHmacProvider;
+  if (!effectiveProvider) {
+    throw new Error('AndroidKeyStore 하드웨어 HMAC 프로바이더가 초기화되지 않았습니다.');
+  }
+  const preHashHex = await computeSha256Checksum(
+    `bignal-v3.1-hmac-in:${purpose}:${saltHex.toLowerCase()}:${secret}`
+  );
+  const res = await effectiveProvider(preHashHex);
+  if (!res?.hmacHex || !/^[0-9a-fA-F]{64}$/.test(res.hmacHex)) {
+    throw new Error('AndroidKeyStore 하드웨어 HMAC 응답이 유효하지 않습니다.');
+  }
+  return res.hmacHex.toLowerCase();
 }
 
 function resolveIterations(raw?: number, fallback: number = DEFAULT_PBKDF2_ITERATIONS): number {
@@ -170,16 +213,25 @@ export async function computeSha256Checksum(data: string): Promise<string> {
 
 /**
  * Derives a non-extractable 256-bit AES-GCM CryptoKey from a user PIN / passphrase using PBKDF2.
- * Optional hardware pepper binds key derivation to the device's AndroidKeyStore TEE/StrongBox.
+ * Supports v3.0.1 hardware-delegated AndroidKeyStore HmacSHA256 (key never leaves TEE/StrongBox)
+ * as well as legacy v3.0.0 hardware pepper binding for seamless migration.
  */
 export async function deriveKeyFromPin(
   pin: string,
   salt: Uint8Array,
   iterations: number = PBKDF2_ITERATIONS,
-  pepperHex?: string | null
+  pepperHex?: string | null,
+  hwMode?: HardwareBindingMode
 ): Promise<CryptoKey> {
   const safeIterations = resolveIterations(iterations, DEFAULT_PBKDF2_ITERATIONS);
-  const inputBytes = buildKdfInputBytes(pin, pepperHex);
+  let inputBytes: Uint8Array;
+  if (hwMode === 'hmac') {
+    const saltHex = bufferToHex(salt.buffer);
+    const hmacOutHex = await resolveHardwareHmacOutputHex(pin, saltHex, 'vault-kdf');
+    inputBytes = new TextEncoder().encode(`bignal-v3.1-hw-hmac:${hmacOutHex}`);
+  } else {
+    inputBytes = buildKdfInputBytes(pin, pepperHex);
+  }
   try {
     const rawKeyMaterial = await crypto.subtle.importKey(
       'raw',
@@ -222,16 +274,37 @@ export async function initSessionCryptoKeyFromPin(
   pin: string,
   saltHex: string,
   iterations: number = PBKDF2_ITERATIONS,
-  pepperHex?: string | null
+  pepperHex?: string | null,
+  hwMode?: HardwareBindingMode
 ): Promise<void> {
   const safeIterations = resolveIterations(iterations, DEFAULT_PBKDF2_ITERATIONS);
-  const effectivePepper = pepperHex !== undefined ? pepperHex : activeHardwarePepperHex;
+  const resolvedMode: HardwareBindingMode =
+    hwMode !== undefined
+      ? hwMode
+      : pepperHex === null
+      ? 'none'
+      : pepperHex && /^[0-9a-fA-F]{64}$/.test(pepperHex)
+      ? 'pepper'
+      : activeHardwareHmacProvider
+      ? 'hmac'
+      : activeHardwarePepperHex
+      ? 'pepper'
+      : 'none';
+  const effectivePepper =
+    resolvedMode === 'pepper' ? (pepperHex !== undefined ? pepperHex : activeHardwarePepperHex) : null;
   const salt = hexToBytes(saltHex);
   try {
-    activeSessionCryptoKey = await deriveKeyFromPin(pin, salt, safeIterations, effectivePepper);
+    activeSessionCryptoKey = await deriveKeyFromPin(
+      pin,
+      salt,
+      safeIterations,
+      effectivePepper,
+      resolvedMode
+    );
     activeSessionSaltHex = saltHex;
     activeSessionIterations = safeIterations;
-    activeSessionHwBound = Boolean(effectivePepper && /^[0-9a-fA-F]{64}$/.test(effectivePepper));
+    activeSessionHwMode = resolvedMode;
+    activeSessionHwBound = resolvedMode !== 'none';
   } finally {
     zeroBytes(salt);
   }
@@ -242,7 +315,9 @@ export function clearSessionCryptoKey(): void {
   activeSessionSaltHex = null;
   activeSessionIterations = DEFAULT_PBKDF2_ITERATIONS;
   activeSessionHwBound = false;
+  activeSessionHwMode = 'none';
   activeHardwarePepperHex = null;
+  activeHardwareHmacProvider = null;
 }
 
 export function hasActiveSessionCryptoKey(): boolean {
@@ -266,8 +341,9 @@ export async function encryptWithActiveSessionKey(
   }
   const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH_BYTES));
   const encoded = new TextEncoder().encode(plaintext);
+  const aadHwTag = activeSessionHwMode === 'hmac' ? 'hmac' : activeSessionHwBound ? 1 : 0;
   const aadString = aadContext
-    ? `${aadContext}|pin|${activeSessionIterations}|hw=${activeSessionHwBound ? 1 : 0}`
+    ? `${aadContext}|pin|${activeSessionIterations}|hw=${aadHwTag}`
     : undefined;
   const algorithm: AesGcmParams = aadString
     ? { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(aadString) }
@@ -286,6 +362,7 @@ export async function encryptWithActiveSessionKey(
     },
     ...(aadString ? { aad: aadString } : {}),
     ...(activeSessionHwBound ? { hwBound: true } : {}),
+    ...(activeSessionHwMode === 'hmac' ? { hwMode: 'hmac' as const } : {}),
   };
 }
 
@@ -303,7 +380,9 @@ export async function decryptWithActiveSessionKey(
   if (pkgIterations !== activeSessionIterations) {
     throw new Error('세션 KDF 반복 횟수가 일치하지 않아 키 재유도가 필요합니다.');
   }
-  if (Boolean(pkg.hwBound) !== activeSessionHwBound) {
+  const pkgHwMode: HardwareBindingMode =
+    pkg.hwMode === 'hmac' ? 'hmac' : pkg.hwBound ? 'pepper' : 'none';
+  if (pkgHwMode !== activeSessionHwMode) {
     throw new Error('세션 하드웨어 바인딩 상태가 일치하지 않아 키 재유도가 필요합니다.');
   }
   if (expectedAadPrefix && pkg.aad && !pkg.aad.startsWith(expectedAadPrefix)) {
@@ -321,13 +400,30 @@ export async function encryptWithPin(
   pin: string,
   iterations: number = PBKDF2_ITERATIONS,
   aadContext?: string,
-  pepperHex?: string | null
+  pepperHex?: string | null,
+  hwMode?: HardwareBindingMode
 ): Promise<EncryptedPackage> {
   const safeIterations = resolveIterations(iterations, DEFAULT_PBKDF2_ITERATIONS);
   const salt = crypto.getRandomValues(new Uint8Array(SALT_LENGTH_BYTES));
   const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH_BYTES));
-  const isHwBound = Boolean(pepperHex && /^[0-9a-fA-F]{64}$/.test(pepperHex));
-  const key = await deriveKeyFromPin(pin, salt, safeIterations, pepperHex);
+  const resolvedMode: HardwareBindingMode =
+    hwMode !== undefined
+      ? hwMode
+      : pepperHex === null
+      ? 'none'
+      : pepperHex && /^[0-9a-fA-F]{64}$/.test(pepperHex)
+      ? 'pepper'
+      : activeHardwareHmacProvider
+      ? 'hmac'
+      : 'none';
+  const isHwBound = resolvedMode !== 'none';
+  const key = await deriveKeyFromPin(
+    pin,
+    salt,
+    safeIterations,
+    resolvedMode === 'pepper' ? pepperHex : null,
+    resolvedMode
+  );
 
   const encodedData = new TextEncoder().encode(plaintext);
   const algorithm: AesGcmParams = aadContext
@@ -348,6 +444,7 @@ export async function encryptWithPin(
     },
     ...(aadContext ? { aad: aadContext } : {}),
     ...(isHwBound ? { hwBound: true } : {}),
+    ...(resolvedMode === 'hmac' ? { hwMode: 'hmac' as const } : {}),
   };
 }
 
@@ -373,13 +470,16 @@ export async function decryptWithPin(
   const iv = hexToBytes(pkg.iv);
   const ciphertextBuffer = base64ToBuffer(pkg.ct);
   const iterations = resolveIterations(pkg.kdf?.iterations, LEGACY_PBKDF2_ITERATIONS);
-  const effectivePepper = pkg.hwBound
-    ? pepperHex !== undefined
-      ? pepperHex
-      : activeHardwarePepperHex
-    : null;
+  const pkgHwMode: HardwareBindingMode =
+    pkg.hwMode === 'hmac' ? 'hmac' : pkg.hwBound ? 'pepper' : 'none';
+  const effectivePepper =
+    pkgHwMode === 'pepper'
+      ? pepperHex !== undefined
+        ? pepperHex
+        : activeHardwarePepperHex
+      : null;
 
-  const key = await deriveKeyFromPin(pin, salt, iterations, effectivePepper);
+  const key = await deriveKeyFromPin(pin, salt, iterations, effectivePepper, pkgHwMode);
   zeroBytes(salt);
 
   const algorithm: AesGcmParams = pkg.aad
@@ -745,13 +845,21 @@ export async function computeSaltedPinHash(
   pin: string,
   existingSaltHex?: string,
   iterations: number = DEFAULT_PBKDF2_ITERATIONS,
-  pepperHex?: string | null
+  pepperHex?: string | null,
+  hwMode?: HardwareBindingMode
 ): Promise<{ hash: string; salt: string; iterations: number }> {
   const safeIterations = resolveIterations(iterations, DEFAULT_PBKDF2_ITERATIONS);
   const salt = existingSaltHex
     ? hexToBytes(existingSaltHex)
     : crypto.getRandomValues(new Uint8Array(SALT_LENGTH_BYTES));
-  const inputBytes = buildKdfInputBytes(pin, pepperHex);
+  const saltHex = bufferToHex(salt.buffer);
+  let inputBytes: Uint8Array;
+  if (hwMode === 'hmac') {
+    const hmacOutHex = await resolveHardwareHmacOutputHex(pin, saltHex, 'pin-verify');
+    inputBytes = new TextEncoder().encode(`bignal-v3.1-hw-hmac:${hmacOutHex}`);
+  } else {
+    inputBytes = buildKdfInputBytes(pin, pepperHex);
+  }
   try {
     const rawKey = await crypto.subtle.importKey(
       'raw',
@@ -774,7 +882,7 @@ export async function computeSaltedPinHash(
 
     return {
       hash: bufferToHex(bits),
-      salt: bufferToHex(salt.buffer),
+      salt: saltHex,
       iterations: safeIterations,
     };
   } finally {

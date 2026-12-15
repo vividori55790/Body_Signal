@@ -8,7 +8,8 @@ import {
   setAppPin,
   removeAppPin,
   checkLockout,
-  resolveVaultHardwarePepper,
+  configureVaultHardwareBinding,
+  purgeLegacyHardwarePepper,
   FIXED_PIN_LENGTH,
 } from '../utils/pin';
 import {
@@ -356,10 +357,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [isUnlocked, isPinSet, purgeLockedSessionMemory]);
 
   const establishNonExtractableSession = async (pin: string) => {
-    const pepper = await resolveVaultHardwarePepper();
+    const binding = await configureVaultHardwareBinding({
+      loadLegacyPepperForMigration: true,
+    });
     const sessionSalt = await ensurePinSessionSalt();
-    await initSessionCryptoKeyFromPin(pin, sessionSalt, DEFAULT_PBKDF2_ITERATIONS, pepper);
+    await initSessionCryptoKeyFromPin(
+      pin,
+      sessionSalt,
+      DEFAULT_PBKDF2_ITERATIONS,
+      null,
+      binding.hwMode
+    );
     await migratePinRecordsToSessionKey(pin);
+    if (binding.hwMode === 'hmac' && binding.legacyPepperHex) {
+      await purgeLegacyHardwarePepper();
+    }
     setIsHardwareBound(isSessionHardwareBound());
     setKdfIterations(DEFAULT_PBKDF2_ITERATIONS);
     setActiveSessionPin(SESSION_KEY_TOKEN);
@@ -499,7 +511,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const setupOsCredentialLockWithRecovery = async (): Promise<{ success: boolean; recoveryPin?: string }> => {
     if (!isBiometricAvailable) return { success: false };
-    const pepper = await resolveVaultHardwarePepper();
+    const binding = await configureVaultHardwareBinding({
+      loadLegacyPepperForMigration: true,
+    });
     // Generate a strong 16-digit unbiased random internal PIN sealed by AndroidKeyStore
     const randomPin = generateUnbiasedRandomDigits(16);
     await reEncryptHealthData(randomPin, activeSessionPin || undefined);
@@ -515,8 +529,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return { success: false };
     }
-    await initSessionCryptoKeyFromPin(randomPin, sessionSalt, DEFAULT_PBKDF2_ITERATIONS, pepper);
+    await initSessionCryptoKeyFromPin(
+      randomPin,
+      sessionSalt,
+      DEFAULT_PBKDF2_ITERATIONS,
+      null,
+      binding.hwMode
+    );
     await migratePinRecordsToSessionKey(randomPin);
+    if (binding.hwMode === 'hmac' && binding.legacyPepperHex) {
+      await purgeLegacyHardwarePepper();
+    }
     setIsPinSet(true);
     setPinLengthHint(16);
     setSecretMode('os_credential');
@@ -595,19 +618,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     options?: { secretMode?: VaultSecretMode }
   ): Promise<{ biometricSynced: boolean }> => {
     const nextMode: VaultSecretMode = options?.secretMode || 'pin6';
-    const pepper = await resolveVaultHardwarePepper();
+    const binding = await configureVaultHardwareBinding({
+      loadLegacyPepperForMigration: true,
+    });
 
     // 1. Validate & re-encrypt existing vault FIRST (throws on decrypt error before touching pin_meta)
     await reEncryptHealthData(pin, activeSessionPin || undefined);
-    // 2. Persist updated PinMeta with 600k PBKDF2 + hardware pepper binding
+    // 2. Persist updated PinMeta with 600k PBKDF2 + hardware-delegated HMAC binding
     const sessionSalt = await setAppPin(pin, {
       isOsCredentialOnly: false,
       secretMode: nextMode,
     });
     isOsCredentialOnlyRef.current = false;
     pinLengthHintRef.current = pin.length;
-    await initSessionCryptoKeyFromPin(pin, sessionSalt, DEFAULT_PBKDF2_ITERATIONS, pepper);
+    await initSessionCryptoKeyFromPin(
+      pin,
+      sessionSalt,
+      DEFAULT_PBKDF2_ITERATIONS,
+      null,
+      binding.hwMode
+    );
     await migratePinRecordsToSessionKey(pin);
+    if (binding.hwMode === 'hmac' && binding.legacyPepperHex) {
+      await purgeLegacyHardwarePepper();
+    }
     let biometricSynced = true;
     if (isBiometricEnabled) {
       biometricSynced = await updateBiometricPinToken(pin);

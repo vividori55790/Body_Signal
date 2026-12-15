@@ -1,0 +1,4 @@
+v3.0.1
+- Security: Delegated Android hardware key binding to non-extractable AndroidKeyStore HmacSHA256 (StrongBox/TEE) with automatic legacy pepper migration
+- Security: Added SecureCapacitorWebView blocking IME learning, Autofill subtree, Tapjacking overlays, file/content URL access, and marking API 34 accessibilityDataSensitive
+- Security: Stripped unused notification components, blocked audio capture, and allowlisted deep-link origins

@@ -156,6 +156,38 @@ const checks = [
       }
     },
   },
+  {
+    name: '[C-09] Android OS-level hardening (IME, Autofill, Tapjacking, Accessibility, dead components, DeepLink origin)',
+    fn: () => {
+      const webViewSrc = readApp('android/app/src/main/java/com/bodysignal/app/SecureCapacitorWebView.java');
+      assert.match(webViewSrc, /IME_FLAG_NO_PERSONALIZED_LEARNING/);
+      assert.match(webViewSrc, /IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS/);
+      assert.match(webViewSrc, /ACCESSIBILITY_DATA_SENSITIVE_YES/);
+      assert.match(webViewSrc, /setFilterTouchesWhenObscured\(true\)/);
+
+      const bridgeLayout = readApp('android/app/src/main/res/layout/capacitor_bridge_layout_main.xml');
+      assert.match(bridgeLayout, /com\.bodysignal\.app\.SecureCapacitorWebView/);
+
+      const mainActivitySrc = readApp('android/app/src/main/java/com/bodysignal/app/MainActivity.java');
+      assert.match(mainActivitySrc, /setAllowFileAccess\(false\)/);
+      assert.match(mainActivitySrc, /setAllowContentAccess\(false\)/);
+      assert.match(mainActivitySrc, /setFilterTouchesWhenObscured\(true\)/);
+
+      const manifest = readApp('android/app/src/main/AndroidManifest.xml');
+      assert.match(manifest, /android:allowAudioPlaybackCapture="false"/);
+      assert.match(manifest, /LocalNotificationRestoreReceiver"[\s\S]*?tools:node="remove"/);
+      assert.match(manifest, /LocalNotificationsAssetProvider"[\s\S]*?tools:node="remove"/);
+
+      const deepLinkSrc = readApp('src/components/DeepLinkHandler.tsx');
+      assert.match(deepLinkSrc, /ALLOWED_DEEP_LINK_HOSTS/);
+
+      const secureAuthJava = readApp('android/app/src/main/java/com/bodysignal/app/SecureAuthPlugin.java');
+      assert.match(secureAuthJava, /KEY_ALGORITHM_HMAC_SHA256/);
+      assert.match(secureAuthJava, /public void deriveVaultHmacHex/);
+      assert.match(secureAuthJava, /public void getLegacyVaultPepperHexIfPresent/);
+      assert.match(secureAuthJava, /public void clearLegacyVaultPepper/);
+    },
+  },
 ];
 
 let passed = 0;

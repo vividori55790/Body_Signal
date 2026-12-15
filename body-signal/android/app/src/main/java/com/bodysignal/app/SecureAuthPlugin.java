@@ -43,6 +43,7 @@ import java.util.concurrent.Executor;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
+import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
@@ -54,6 +55,7 @@ public class SecureAuthPlugin extends Plugin {
     private static final String LEGACY_CRED_KEY_ALIAS = "bignal_legacy_cred_pin_key";
     private static final String DEVICE_KEY_ALIAS = "bignal_device_wrap_key";
     private static final String VAULT_PEPPER_KEY_ALIAS = "bignal_vault_pepper_wrap_key";
+    private static final String VAULT_HMAC_KEY_ALIAS = "bignal_vault_hmac_key";
     private static final String PREFS_NAME = "bignal_secure_keystore_prefs";
     private static final String PREF_BIO_CT = "bio_pin_ct";
     private static final String PREF_BIO_IV = "bio_pin_iv";
@@ -66,6 +68,7 @@ public class SecureAuthPlugin extends Plugin {
     private static final String PREF_VAULT_PEPPER_CT = "vault_pepper_ct";
     private static final String PREF_VAULT_PEPPER_IV = "vault_pepper_iv";
     private static final String PREF_VAULT_PEPPER_STRONGBOX = "vault_pepper_strongbox";
+    private static final String PREF_VAULT_HMAC_STRONGBOX = "vault_hmac_strongbox";
     private static final String PREF_LOCK_FAILED = "pin_lock_failed";
     private static final String PREF_LOCK_CONSECUTIVE = "pin_lock_consecutive";
     private static final String PREF_LOCK_ELAPSED_UNTIL = "pin_lock_elapsed_until";
@@ -269,6 +272,94 @@ public class SecureAuthPlugin extends Plugin {
 
     private SecretKey getOrCreateVaultPepperWrapKey(boolean[] strongBoxOut) throws Exception {
         return generateHardwareWrapKey(VAULT_PEPPER_KEY_ALIAS, true, strongBoxOut);
+    }
+
+    /**
+     * Generates or retrieves a hardware-backed non-extractable HmacSHA256 key directly inside
+     * AndroidKeyStore (StrongBox when available, falling back to TEE). Key bytes NEVER leave
+     * hardware or enter Java/JS memory.
+     */
+    private SecretKey getOrCreateVaultHmacKey(boolean[] strongBoxOut) throws Exception {
+        KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
+        keyStore.load(null);
+
+        if (keyStore.containsAlias(VAULT_HMAC_KEY_ALIAS)) {
+            if (strongBoxOut != null && strongBoxOut.length > 0) {
+                strongBoxOut[0] = getPrefs().getBoolean(PREF_VAULT_HMAC_STRONGBOX, false);
+            }
+            return ((KeyStore.SecretKeyEntry) keyStore.getEntry(VAULT_HMAC_KEY_ALIAS, null)).getSecretKey();
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                KeyGenerator sbGen = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
+                    ANDROID_KEYSTORE
+                );
+                KeyGenParameterSpec sbSpec = new KeyGenParameterSpec.Builder(
+                    VAULT_HMAC_KEY_ALIAS,
+                    KeyProperties.PURPOSE_SIGN
+                )
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .setKeySize(256)
+                    .setUserAuthenticationRequired(false)
+                    .setUnlockedDeviceRequired(true)
+                    .setIsStrongBoxBacked(true)
+                    .build();
+                sbGen.init(sbSpec);
+                SecretKey key = sbGen.generateKey();
+                getPrefs().edit().putBoolean(PREF_VAULT_HMAC_STRONGBOX, true).apply();
+                if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = true;
+                return key;
+            } catch (StrongBoxUnavailableException ignored) {
+                // Fall back to hardware-backed TEE AndroidKeyStore on devices without StrongBox HMAC
+            } catch (RuntimeException ignored) {
+                // Fall back to hardware-backed TEE AndroidKeyStore on OEM KeyStore StrongBox quirks
+            }
+        }
+
+        KeyGenerator keyGenerator = KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
+            ANDROID_KEYSTORE
+        );
+        KeyGenParameterSpec.Builder builder = new KeyGenParameterSpec.Builder(
+            VAULT_HMAC_KEY_ALIAS,
+            KeyProperties.PURPOSE_SIGN
+        )
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setKeySize(256)
+            .setUserAuthenticationRequired(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setUnlockedDeviceRequired(true);
+        }
+        keyGenerator.init(builder.build());
+        SecretKey key = keyGenerator.generateKey();
+        getPrefs().edit().putBoolean(PREF_VAULT_HMAC_STRONGBOX, false).apply();
+        if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = false;
+        return key;
+    }
+
+    private static byte[] decodeHexStrict(String hex) {
+        int len = hex.length();
+        byte[] out = new byte[len / 2];
+        for (int i = 0; i < out.length; i++) {
+            int hi = Character.digit(hex.charAt(i * 2), 16);
+            int lo = Character.digit(hex.charAt(i * 2 + 1), 16);
+            if (hi < 0 || lo < 0) {
+                Arrays.fill(out, (byte) 0);
+                throw new IllegalArgumentException("Invalid hex input");
+            }
+            out[i] = (byte) ((hi << 4) | lo);
+        }
+        return out;
+    }
+
+    private static String encodeHexLower(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(String.format(Locale.US, "%02x", b));
+        }
+        return sb.toString();
     }
 
     private void clearBioState() {
@@ -719,9 +810,96 @@ public class SecureAuthPlugin extends Plugin {
     }
 
     /**
-     * Hardware-bound 256-bit vault pepper sealed in StrongBox / TEE AndroidKeyStore.
-     * Mixing this pepper into PBKDF2 binds vault decryption to the physical device hardware
-     * so offline extraction of IndexedDB alone cannot brute-force a 6-digit PIN.
+     * Hardware-delegated HMAC-SHA256 inside StrongBox / TEE AndroidKeyStore.
+     * Receives a 64-char hex domain-separated pre-hash and returns HMAC(hwKey, input)
+     * without ever exposing the underlying 256-bit hardware secret to Java or WebView JS memory.
+     */
+    @PluginMethod
+    public void deriveVaultHmacHex(PluginCall call) {
+        String inputHex = call.getString("inputHex");
+        if (inputHex == null || !inputHex.matches("^[0-9a-fA-F]{64}$")) {
+            call.reject("Invalid 256-bit hex input for hardware HMAC");
+            return;
+        }
+        byte[] inputBytes = null;
+        byte[] tag = null;
+        try {
+            boolean[] strongBoxOut = new boolean[] { false };
+            SecretKey hmacKey = getOrCreateVaultHmacKey(strongBoxOut);
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(hmacKey);
+            inputBytes = decodeHexStrict(inputHex);
+            tag = mac.doFinal(inputBytes);
+            String hmacHex = encodeHexLower(tag);
+
+            JSObject ret = new JSObject();
+            ret.put("hmacHex", hmacHex);
+            ret.put("hardwareBacked", true);
+            ret.put("strongBox", strongBoxOut[0]);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("AndroidKeyStore hardware HMAC error", e);
+        } finally {
+            if (inputBytes != null) Arrays.fill(inputBytes, (byte) 0);
+            if (tag != null) Arrays.fill(tag, (byte) 0);
+        }
+    }
+
+    /**
+     * Read-only legacy migration accessor: returns the pre-v3.0.1 wrapped pepper ONLY if already
+     * present on disk, and NEVER creates a new plaintext-exportable pepper.
+     */
+    @PluginMethod
+    public void getLegacyVaultPepperHexIfPresent(PluginCall call) {
+        try {
+            SharedPreferences prefs = getPrefs();
+            String ctB64 = prefs.getString(PREF_VAULT_PEPPER_CT, null);
+            String ivB64 = prefs.getString(PREF_VAULT_PEPPER_IV, null);
+            if (ctB64 == null || ivB64 == null) {
+                JSObject ret = new JSObject();
+                ret.put("present", false);
+                call.resolve(ret);
+                return;
+            }
+            SecretKey wrapKey = getOrCreateVaultPepperWrapKey(null);
+            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                wrapKey,
+                new GCMParameterSpec(GCM_TAG_BITS, Base64.decode(ivB64, Base64.NO_WRAP))
+            );
+            byte[] plain = cipher.doFinal(Base64.decode(ctB64, Base64.NO_WRAP));
+            String hexPepper = new String(plain, StandardCharsets.UTF_8);
+            Arrays.fill(plain, (byte) 0);
+            JSObject ret = new JSObject();
+            ret.put("present", true);
+            ret.put("hexPepper", hexPepper);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("AndroidKeyStore legacy vault pepper read error", e);
+        }
+    }
+
+    /**
+     * Permanently deletes the legacy v3.0.0 wrapped pepper and its KeyStore wrapping key
+     * once vault records have been migrated to hardware-delegated HmacSHA256.
+     */
+    @PluginMethod
+    public void clearLegacyVaultPepper(PluginCall call) {
+        getPrefs().edit()
+            .remove(PREF_VAULT_PEPPER_CT)
+            .remove(PREF_VAULT_PEPPER_IV)
+            .remove(PREF_VAULT_PEPPER_STRONGBOX)
+            .apply();
+        deleteKeyAliasQuietly(VAULT_PEPPER_KEY_ALIAS);
+        JSObject ret = new JSObject();
+        ret.put("success", true);
+        call.resolve(ret);
+    }
+
+    /**
+     * Legacy v3.0.0 pepper accessor kept strictly for backward compatibility with older callers.
+     * New v3.0.1+ vaults use deriveVaultHmacHex instead.
      */
     @PluginMethod
     public void getOrCreateVaultPepperHex(PluginCall call) {
@@ -933,6 +1111,7 @@ public class SecureAuthPlugin extends Plugin {
         getPrefs().edit().clear().apply();
         deleteKeyAliasQuietly(DEVICE_KEY_ALIAS);
         deleteKeyAliasQuietly(VAULT_PEPPER_KEY_ALIAS);
+        deleteKeyAliasQuietly(VAULT_HMAC_KEY_ALIAS);
         JSObject ret = new JSObject();
         ret.put("success", true);
         call.resolve(ret);

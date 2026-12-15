@@ -3,7 +3,10 @@ import {
   constantTimeEqual,
   DEFAULT_PBKDF2_ITERATIONS,
   generateSaltHex,
+  HardwareBindingMode,
+  hasActiveHardwareHmacProvider,
   LEGACY_PIN_HASH_ITERATIONS,
+  setActiveHardwareHmacProvider,
   setActiveHardwarePepper,
 } from './crypto';
 import { getPinMeta, savePinMeta, PinMeta, VaultSecretMode } from './storage';
@@ -116,20 +119,56 @@ export function validateVaultSecret(
 }
 
 /**
- * Retrieves hardware-backed 256-bit vault pepper on Android native (StrongBox/TEE).
- * Fail-closed on Android KeyStore error; returns null on Web/PWA.
+ * Configures hardware-backed vault key binding:
+ * - On Android native: binds key derivation to AndroidKeyStore HmacSHA256 (key never leaves TEE/StrongBox).
+ *   Optionally reads a legacy v3.0.0 wrapped pepper (read-only) strictly for one-time migration.
+ * - On Web/PWA: uses software PBKDF2 unless a test HMAC provider is explicitly registered.
  */
-export async function resolveVaultHardwarePepper(): Promise<string | null> {
+export async function configureVaultHardwareBinding(options?: {
+  loadLegacyPepperForMigration?: boolean;
+}): Promise<{ hwMode: HardwareBindingMode; legacyPepperHex: string | null }> {
   if (!isNativeAndroidSecureAuth()) {
     setActiveHardwarePepper(null);
-    return null;
+    return {
+      hwMode: hasActiveHardwareHmacProvider() ? 'hmac' : 'none',
+      legacyPepperHex: null,
+    };
   }
-  const res = await SecureAuth.getOrCreateVaultPepperHex();
-  if (!res?.hexPepper || !/^[0-9a-fA-F]{64}$/.test(res.hexPepper)) {
-    throw new Error('AndroidKeyStore 하드웨어 보안 페퍼를 초기화할 수 없습니다.');
+
+  setActiveHardwareHmacProvider((inputHex: string) =>
+    SecureAuth.deriveVaultHmacHex({ inputHex })
+  );
+
+  let legacyPepperHex: string | null = null;
+  if (options?.loadLegacyPepperForMigration) {
+    try {
+      const legacy = await SecureAuth.getLegacyVaultPepperHexIfPresent();
+      if (legacy?.present && legacy.hexPepper && /^[0-9a-fA-F]{64}$/.test(legacy.hexPepper)) {
+        legacyPepperHex = legacy.hexPepper.toLowerCase();
+      }
+    } catch {
+      // Non-fatal if no legacy pepper exists; decryption of legacy records will fail closed if needed
+    }
   }
-  setActiveHardwarePepper(res.hexPepper);
-  return res.hexPepper;
+  setActiveHardwarePepper(legacyPepperHex);
+  return { hwMode: 'hmac', legacyPepperHex };
+}
+
+/**
+ * Legacy helper retained for compatibility; resolves legacy pepper only if present on Android.
+ */
+export async function resolveVaultHardwarePepper(): Promise<string | null> {
+  const { legacyPepperHex } = await configureVaultHardwareBinding({
+    loadLegacyPepperForMigration: true,
+  });
+  return legacyPepperHex;
+}
+
+export async function purgeLegacyHardwarePepper(): Promise<void> {
+  setActiveHardwarePepper(null);
+  if (isNativeAndroidSecureAuth()) {
+    await SecureAuth.clearLegacyVaultPepper().catch(() => {});
+  }
 }
 
 export async function isPinConfigured(): Promise<boolean> {
@@ -205,12 +244,15 @@ export async function setAppPin(
     }
   }
 
-  const pepper = await resolveVaultHardwarePepper();
+  const { hwMode } = await configureVaultHardwareBinding({
+    loadLegacyPepperForMigration: false,
+  });
   const { hash, salt, iterations } = await computeSaltedPinHash(
     pin,
     undefined,
     DEFAULT_PBKDF2_ITERATIONS,
-    pepper
+    null,
+    hwMode
   );
   const sessionSalt = generateSaltHex();
   const meta: PinMeta = {
@@ -223,7 +265,8 @@ export async function setAppPin(
     isOsCredentialOnly: Boolean(options?.isOsCredentialOnly),
     secretMode: mode,
     kdfIterations: iterations,
-    hwBound: Boolean(pepper),
+    hwBound: hwMode !== 'none',
+    ...(hwMode === 'hmac' ? { hwMode: 'hmac' as const } : {}),
     sessionSalt,
   };
   await savePinMeta(meta);
@@ -278,31 +321,42 @@ export async function verifyAppPin(
       return { success: false, lockoutMs: lockout.remainingMs };
     }
 
-    const pepper = await resolveVaultHardwarePepper();
+    const metaHwMode: HardwareBindingMode =
+      meta.hwMode === 'hmac' ? 'hmac' : meta.hwBound ? 'pepper' : 'none';
+    const binding = await configureVaultHardwareBinding({
+      loadLegacyPepperForMigration: metaHwMode === 'pepper',
+    });
     const storedIterations = meta.kdfIterations || LEGACY_PIN_HASH_ITERATIONS;
-    const verificationPepper = meta.hwBound ? pepper : null;
+    const verificationPepper = metaHwMode === 'pepper' ? binding.legacyPepperHex : null;
     const { hash } = await computeSaltedPinHash(
       enteredPin,
       meta.salt,
       storedIterations,
-      verificationPepper
+      verificationPepper,
+      metaHwMode
     );
 
     if (constantTimeEqual(hash, meta.hash)) {
-      // Transparently upgrade legacy 50k or non-hwBound PinMeta to 600k + hardware pepper on verified login
+      // Transparently upgrade legacy 50k, non-hwBound, or legacy v3.0.0 pepper PinMeta to 600k + hardware HMAC
+      const targetHwMode = binding.hwMode;
       const needsUpgrade =
-        storedIterations < DEFAULT_PBKDF2_ITERATIONS || (Boolean(pepper) && !meta.hwBound);
+        storedIterations < DEFAULT_PBKDF2_ITERATIONS ||
+        (targetHwMode === 'hmac' && metaHwMode !== 'hmac');
       if (needsUpgrade) {
         const upgraded = await computeSaltedPinHash(
           enteredPin,
           undefined,
           DEFAULT_PBKDF2_ITERATIONS,
-          pepper
+          null,
+          targetHwMode
         );
         meta.salt = upgraded.salt;
         meta.hash = upgraded.hash;
         meta.kdfIterations = upgraded.iterations;
-        meta.hwBound = Boolean(pepper);
+        meta.hwBound = targetHwMode !== 'none';
+        if (targetHwMode === 'hmac') {
+          meta.hwMode = 'hmac';
+        }
       }
       meta.failedAttempts = 0;
       meta.lockoutUntil = 0;

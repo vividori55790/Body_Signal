@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -102,13 +103,35 @@ public class MainActivity extends BridgeActivity {
 
     @SuppressWarnings("deprecation")
     private void hardenWebViewSettings() {
-        if (getBridge() != null && getBridge().getWebView() != null && getBridge().getWebView().getSettings() != null) {
-            WebSettings ws = getBridge().getWebView().getSettings();
-            ws.setGeolocationEnabled(false);
-            ws.setSaveFormData(false);
-            ws.setAllowFileAccessFromFileURLs(false);
-            ws.setAllowUniversalAccessFromFileURLs(false);
-            ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        View decorView = getWindow() != null ? getWindow().getDecorView() : null;
+        if (decorView != null) {
+            decorView.setFilterTouchesWhenObscured(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                decorView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES);
+            }
+        }
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            WebView webView = getBridge().getWebView();
+            webView.setFilterTouchesWhenObscured(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                webView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES);
+            }
+            if (webView.getSettings() != null) {
+                WebSettings ws = webView.getSettings();
+                ws.setGeolocationEnabled(false);
+                ws.setSaveFormData(false);
+                ws.setAllowFileAccess(false);
+                ws.setAllowContentAccess(false);
+                ws.setAllowFileAccessFromFileURLs(false);
+                ws.setAllowUniversalAccessFromFileURLs(false);
+                ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            }
         }
     }
 

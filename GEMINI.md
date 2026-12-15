@@ -10,7 +10,7 @@
 - `[L3: verify-ui-empirical.mjs]` Real pixel-sampled WCAG AA contrast ≥ 4.5:1 on cards across `light/dark × high/balanced/low`, 0 console/page errors, 0px horizontal overflow.
 - `[L3: verify-ui-empirical.mjs]` Mobile `balanced` tier disables scrolling-card blur AND keeps card opacity ≥ 0.70 (`low` ≥ 0.85).
 - `[L2: domain/commands.ts]` All writes pass `CommandResult<T>`; SHA-256 audited records use soft-delete (`deletedAt`) + persist-before-commit.
-- `[L3: compliance_samd_guard_test.mjs]` Zero diagnostic/prescriptive SaMD language; Android zero-network manifest hard-locked.
+- `[L3: compliance_samd_guard_test.mjs]` Zero diagnostic/prescriptive SaMD language; Android zero-network, `SecureCapacitorWebView` OS hardening, and KeyStore `HmacSHA256` delegation (no plaintext hardware secret in JS) hard-locked; native security changes verified live on Track A Google Play AVD.
 
 ## Hard Bans (Must Never Do)
 - `[L3: verify-all.mjs]` NO runtime `<style>`/`<svg>` optical token injection (`glassTokens.ts`, `#bignal-glass-optics-svg`) in `body-signal`.

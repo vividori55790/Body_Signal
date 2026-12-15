@@ -19,6 +19,9 @@
 # Preserve only Activity and Capacitor plugin entry points under R8 minification
 # (SecurityCheck stays eligible for R8 obfuscation to raise reverse-engineering cost)
 -keep public class com.bodysignal.app.MainActivity { *; }
+-keep public class com.bodysignal.app.SecureCapacitorWebView {
+    public <init>(android.content.Context, android.util.AttributeSet);
+}
 -keep public class com.bodysignal.app.SecureAuthPlugin {
     public <init>();
     @com.getcapacitor.PluginMethod <methods>;

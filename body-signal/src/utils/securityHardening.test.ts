@@ -3,19 +3,25 @@ import {
   clearSessionCryptoKey,
   computeRecordSignature,
   computeSaltedPinHash,
+  computeSha256Checksum,
   decryptBackupWithPassphrase,
+  decryptWithActiveSessionKey,
   decryptWithPin,
   DEFAULT_PBKDF2_ITERATIONS,
   encryptBackupWithPassphrase,
+  encryptWithActiveSessionKey,
   encryptWithPin,
   generateDeviceMasterKeyHex,
   generateSaltHex,
+  getActiveHardwarePepper,
+  getActiveSessionHardwareMode,
   importKeyFromHex,
   initSessionCryptoKeyFromPin,
   isSafeImageDataUrl,
   isSafeMediaPhotoId,
   LEGACY_PIN_HASH_ITERATIONS,
   SESSION_KEY_TOKEN,
+  setActiveHardwareHmacProvider,
   setActiveHardwarePepper,
   verifyAuditChain,
   verifyRecordSignature,
@@ -56,6 +62,7 @@ describe('[L3] Pre-v3.0.0 Adversarial Security Hardening Suite', () => {
   beforeEach(async () => {
     clearSessionCryptoKey();
     setActiveHardwarePepper(null);
+    setActiveHardwareHmacProvider(null);
     await resetAllData();
   });
 
@@ -277,4 +284,47 @@ describe('[L3] Pre-v3.0.0 Adversarial Security Hardening Suite', () => {
     await saveHealthData(GOLDEN_V2_3_0_PAYLOAD, '258049');
     await expect(reEncryptHealthData('849203', '999888')).rejects.toThrow();
   }, 15_000);
+
+  it('delegates hardware key binding to TEE HmacSHA256 without exposing plaintext pepper to JS memory', async () => {
+    const makeMockTeeHmac = (hwSecret: string) => async (inputHex: string) => {
+      // Simulate non-extractable AndroidKeyStore HmacSHA256 tag computation
+      expect(inputHex).toMatch(/^[0-9a-f]{64}$/);
+      const tagHex = await computeSha256Checksum(`tee-hmac:${hwSecret}:${inputHex}`);
+      return { hmacHex: tagHex, hardwareBacked: true, strongBox: false };
+    };
+
+    const teeA = makeMockTeeHmac('strongbox-key-alpha');
+    const teeB = makeMockTeeHmac('strongbox-key-beta');
+    setActiveHardwareHmacProvider(teeA);
+
+    const sessionSalt = await setAppPin('258049');
+    const meta = await getPinMeta();
+    expect(meta?.hwBound).toBe(true);
+    expect(meta?.hwMode).toBe('hmac');
+    // Plaintext hardware pepper MUST remain null in JS heap under v3.0.1 HMAC delegation
+    expect(getActiveHardwarePepper()).toBeNull();
+
+    const verified = await verifyAppPin('258049');
+    expect(verified.success).toBe(true);
+
+    await initSessionCryptoKeyFromPin('258049', sessionSalt, 100_000, null, 'hmac');
+    expect(getActiveSessionHardwareMode()).toBe('hmac');
+    expect(getActiveHardwarePepper()).toBeNull();
+
+    const pkg = await encryptWithActiveSessionKey('private-clinical-note', 'bignal:v2|test');
+    expect(pkg.hwBound).toBe(true);
+    expect(pkg.hwMode).toBe('hmac');
+    expect(pkg.aad).toContain('hw=hmac');
+    expect(await decryptWithActiveSessionKey(pkg, 'bignal:v2|test')).toBe('private-clinical-note');
+
+    // Different hardware HMAC key or missing provider MUST fail closed even with correct PIN
+    setActiveHardwareHmacProvider(teeB);
+    await expect(decryptWithPin(pkg, '258049', 'bignal:v2|test')).rejects.toThrow();
+    setActiveHardwareHmacProvider(null);
+    await expect(decryptWithPin(pkg, '258049', 'bignal:v2|test')).rejects.toThrow();
+
+    // Restoring matching TEE HMAC provider succeeds
+    setActiveHardwareHmacProvider(teeA);
+    expect(await decryptWithPin(pkg, '258049', 'bignal:v2|test')).toBe('private-clinical-note');
+  }, 20_000);
 });

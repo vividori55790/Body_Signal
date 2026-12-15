@@ -30,6 +30,16 @@ export interface SecureAuthPlugin {
     hardwareBacked?: boolean;
     strongBox?: boolean;
   }>;
+  deriveVaultHmacHex(options: { inputHex: string }): Promise<{
+    hmacHex: string;
+    hardwareBacked?: boolean;
+    strongBox?: boolean;
+  }>;
+  getLegacyVaultPepperHexIfPresent(): Promise<{
+    present: boolean;
+    hexPepper?: string;
+  }>;
+  clearLegacyVaultPepper(): Promise<{ success: boolean }>;
   checkPinLockout(): Promise<{
     isLocked: boolean;
     remainingMs: number;

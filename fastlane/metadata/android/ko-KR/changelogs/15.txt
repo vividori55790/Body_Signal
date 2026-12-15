@@ -1,0 +1,4 @@
+v3.0.1
+- 보안: Android 하드웨어 키 바인딩을 비추출 AndroidKeyStore HmacSHA256(StrongBox/TEE) 위임으로 전환 및 기존 페퍼 자동 마이그레이션(하드웨어 비밀키 JS 메모리 비노출)
+- 보안: SecureCapacitorWebView로 키보드 개인화 학습·Autofill·Tapjacking·파일/콘텐츠 URL 접근 차단 및 Android 14 접근성 민감 뷰 격리 적용
+- 보안: 미사용 알림 매니페스트 컴포넌트·오디오 캡처 제거 및 딥링크 localhost/라우트 화이트리스트 검증
