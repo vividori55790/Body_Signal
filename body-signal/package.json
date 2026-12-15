@@ -1,7 +1,7 @@
 {
   "name": "body-signal",
   "private": true,
-  "version": "2.3.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/patch-capacitor-android.mjs",
@@ -16,6 +16,8 @@
     "test:r2": "node scripts/verify-r2-empirical.mjs",
     "test:e2e": "node scripts/run-e2e-tests.mjs",
     "test:qa": "node scripts/qa-mobile-browser.mjs",
+    "verify:ui": "node scripts/verify-ui-empirical.mjs --mode=verify",
+    "verify": "node scripts/verify-all.mjs",
     "preview": "vite preview",
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist"

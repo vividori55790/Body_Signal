@@ -6,142 +6,80 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_TOKENS_PATH = path.resolve(__dirname, 'src/styles/defaultTokens.json');
-const TARGET_TOKENS_PATH = process.env.GLASS_TOKENS_TARGET
-  ? path.resolve(process.cwd(), process.env.GLASS_TOKENS_TARGET)
-  : DEFAULT_TOKENS_PATH;
-
+const BIGNAL_INDEX_CSS = path.resolve(__dirname, '../body-signal/src/index.css');
 const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-
-function isValidFiniteNumberMap(obj: unknown): boolean {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
-  const entries = Object.entries(obj);
-  if (entries.length === 0 || entries.length > 48) return false;
-  return entries.every(([k, v]) => {
-    if (k === 'padCoords') {
-      if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
-      return Object.values(v).every((n) => typeof n === 'number' && Number.isFinite(n));
-    }
-    return typeof v === 'number' && Number.isFinite(v);
-  });
-}
-
-function isValidLightsArray(arr: unknown): boolean {
-  if (arr === undefined) return true;
-  if (!Array.isArray(arr) || arr.length === 0 || arr.length > 8) return false;
-  return arr.every(
-    (l) =>
-      l &&
-      typeof l === 'object' &&
-      typeof (l as Record<string, unknown>).id === 'string' &&
-      typeof (l as Record<string, unknown>).name === 'string' &&
-      typeof (l as Record<string, unknown>).enabled === 'boolean' &&
-      typeof (l as Record<string, unknown>).color === 'string' &&
-      typeof (l as Record<string, unknown>).x === 'number' &&
-      Number.isFinite((l as Record<string, unknown>).x) &&
-      typeof (l as Record<string, unknown>).y === 'number' &&
-      Number.isFinite((l as Record<string, unknown>).y) &&
-      typeof (l as Record<string, unknown>).size === 'number' &&
-      Number.isFinite((l as Record<string, unknown>).size) &&
-      typeof (l as Record<string, unknown>).intensity === 'number' &&
-      Number.isFinite((l as Record<string, unknown>).intensity)
-  );
-}
-
-function isValidBackdrop(bg: unknown): boolean {
-  if (bg === undefined) return true;
-  if (!bg || typeof bg !== 'object' || Array.isArray(bg)) return false;
-  const b = bg as Record<string, unknown>;
-  return (
-    typeof b.style === 'string' &&
-    typeof b.baseColorLight === 'string' &&
-    typeof b.baseColorDark === 'string' &&
-    typeof b.patternOpacity === 'number' &&
-    Number.isFinite(b.patternOpacity) &&
-    typeof b.ambientContrast === 'number' &&
-    Number.isFinite(b.ambientContrast) &&
-    typeof b.ditherOpacity === 'number' &&
-    Number.isFinite(b.ditherOpacity)
-  );
-}
+const START_MARKER = '/* @glass-tokens:start */';
+const END_MARKER = '/* @glass-tokens:end */';
 
 export default defineConfig({
   plugins: [
     tailwindcss(),
     react(),
     {
-      name: 'glass-optics-lab-save-api',
+      name: 'bignal-css-token-sync',
       configureServer(server) {
         server.middlewares.use('/__lab/meta', (_req, res) => {
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');
           res.end(
             JSON.stringify({
-              targetPath: path.relative(process.cwd(), TARGET_TOKENS_PATH) || 'src/styles/defaultTokens.json',
-              isExternalTarget: TARGET_TOKENS_PATH !== DEFAULT_TOKENS_PATH,
+              targetPath: path.relative(path.resolve(__dirname, '..'), BIGNAL_INDEX_CSS),
+              available: fs.existsSync(BIGNAL_INDEX_CSS),
             })
           );
         });
 
-        server.middlewares.use('/__lab/save-tokens', (req, res, next) => {
+        server.middlewares.use('/__lab/apply-css', (req, res, next) => {
           if (req.method !== 'POST') return next();
           const remote = req.socket?.remoteAddress || '';
           if (remote && !LOOPBACK_ADDRS.has(remote)) {
             res.statusCode = 403;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ ok: false, error: 'Loopback access only' }));
+            res.end(JSON.stringify({ ok: false, error: 'Loopback only' }));
             return;
           }
+
           let body = '';
           req.on('data', (chunk) => {
             body += String(chunk);
-            if (body.length > 32768) {
-              res.statusCode = 413;
-              res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
-              req.destroy();
-            }
+            if (body.length > 32768) req.destroy();
           });
           req.on('end', () => {
             try {
-              const parsed = JSON.parse(body);
+              const parsed = JSON.parse(body) as { cssBlock?: string };
+              const block = String(parsed.cssBlock || '');
               if (
-                !parsed ||
-                (parsed.version !== 1 && parsed.version !== 2) ||
-                !isValidFiniteNumberMap(parsed.geometry) ||
-                !isValidFiniteNumberMap(parsed.light) ||
-                !isValidFiniteNumberMap(parsed.dark) ||
-                !isValidLightsArray(parsed.lights) ||
-                !isValidBackdrop(parsed.backdrop)
+                !block.includes(START_MARKER) ||
+                !block.includes(END_MARKER) ||
+                block.includes('url(#') ||
+                block.includes('<script')
               ) {
                 res.statusCode = 400;
-                res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ ok: false, error: 'Invalid glassTokens schema' }));
+                res.end(JSON.stringify({ ok: false, error: 'Invalid or forbidden CSS token block' }));
                 return;
               }
-              const formatted = `${JSON.stringify(parsed, null, 2)}\n`;
-              fs.mkdirSync(path.dirname(TARGET_TOKENS_PATH), { recursive: true });
-              fs.writeFileSync(TARGET_TOKENS_PATH, formatted, 'utf8');
-              if (TARGET_TOKENS_PATH !== DEFAULT_TOKENS_PATH) {
-                fs.writeFileSync(DEFAULT_TOKENS_PATH, formatted, 'utf8');
+              if (!fs.existsSync(BIGNAL_INDEX_CSS)) {
+                res.statusCode = 404;
+                res.end(JSON.stringify({ ok: false, error: 'body-signal/src/index.css not found' }));
+                return;
               }
+              const current = fs.readFileSync(BIGNAL_INDEX_CSS, 'utf8');
+              const startIdx = current.indexOf(START_MARKER);
+              const endIdx = current.indexOf(END_MARKER);
+              if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
+                res.statusCode = 422;
+                res.end(JSON.stringify({ ok: false, error: 'Token markers missing in index.css' }));
+                return;
+              }
+              const lineStart = current.lastIndexOf('\n', startIdx) + 1;
+              const updated =
+                current.slice(0, lineStart) + block + current.slice(endIdx + END_MARKER.length);
+              fs.writeFileSync(BIGNAL_INDEX_CSS, updated, 'utf8');
               res.statusCode = 200;
               res.setHeader('Content-Type', 'application/json');
-              res.end(
-                JSON.stringify({
-                  ok: true,
-                  savedAt: new Date().toISOString(),
-                  path: path.relative(process.cwd(), TARGET_TOKENS_PATH) || 'src/styles/defaultTokens.json',
-                })
-              );
+              res.end(JSON.stringify({ ok: true, targetPath: 'body-signal/src/index.css' }));
             } catch (err) {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(
-                JSON.stringify({
-                  ok: false,
-                  error: err instanceof Error ? err.message : 'Failed to save tokens',
-                })
-              );
+              res.statusCode = 500;
+              res.end(JSON.stringify({ ok: false, error: String(err) }));
             }
           });
         });
@@ -149,6 +87,7 @@ export default defineConfig({
     },
   ],
   server: {
+    host: '127.0.0.1',
     port: 5174,
   },
 });

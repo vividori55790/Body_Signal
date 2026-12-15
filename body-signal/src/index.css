@@ -3,58 +3,31 @@
 @tailwind utilities;
 
 @layer base {
+  /* @glass-tokens:start */
   :root {
-    /* Atmospheric ambient canvas & unified frosted glassmorphism tokens */
+    /* Atmospheric ambient canvas & unified frosted glassmorphism tokens (f48c59e baseline) */
     --bg-canvas: #e9eff6;
     --bg-canvas-gradient: radial-gradient(circle at 14% 6%, var(--accent-ambient-strong) 0%, transparent 46%),
       radial-gradient(circle at 88% 28%, rgba(56, 189, 248, 0.16) 0%, transparent 44%),
       radial-gradient(circle at 18% 78%, var(--accent-soft) 0%, transparent 48%),
       linear-gradient(180deg, #edf3f9 0%, #e4ecf5 100%);
-    /* Single-Source-of-Truth Reference Glassmorphism, Colored Glass & Dual-Light Tokens */
-    --glass-card-radius: 18px;
-    --glass-light-angle: 162deg;
+    /* Single-Source-of-Truth Reference Glassmorphism Tokens (Top/Bottom Panel DNA — f48c59e) */
     --morph-blur: blur(16px) saturate(1.42);
-    --morph-bg: linear-gradient(162deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.42) 100%);
-    --morph-bg-elevated: linear-gradient(162deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.54) 100%);
+    --morph-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.42) 100%);
+    --morph-bg-elevated: linear-gradient(180deg, rgba(255, 255, 255, 0.66) 0%, rgba(255, 255, 255, 0.5) 100%);
     --morph-bg-muted: rgba(255, 255, 255, 0.3);
-    --morph-bg-nested: linear-gradient(162deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.26) 100%);
-    --glass-colored-tint-pct: 68%;
-    --glass-colored-soft-pct: 23%;
-    --glass-colored-sheen: linear-gradient(162deg, rgba(242, 250, 255, 0.42) 0%, rgba(242, 250, 255, 0.06) 46%, rgba(0, 0, 0, 0.06) 100%);
-    --morph-bg-accent: color-mix(in srgb, var(--accent) 68%, transparent);
-    --morph-bg-accent-soft: color-mix(in srgb, var(--accent) 23%, transparent);
-    --morph-border-accent: color-mix(in srgb, rgba(255, 255, 255, 1) 56%, var(--accent));
-    --morph-glow-accent: color-mix(in srgb, var(--accent) 46%, transparent);
-    --morph-bg-warn: color-mix(in srgb, #d97706 68%, transparent);
-    --morph-bg-warn-soft: color-mix(in srgb, #f59e0b 23%, transparent);
-    --morph-border-warn: color-mix(in srgb, rgba(255, 255, 255, 1) 56%, #f59e0b);
-    --morph-glow-warn: color-mix(in srgb, #d97706 46%, transparent);
-    --morph-bg-danger: color-mix(in srgb, #e11d48 68%, transparent);
-    --morph-bg-danger-soft: color-mix(in srgb, #f43f5e 23%, transparent);
-    --morph-border-danger: color-mix(in srgb, rgba(255, 255, 255, 1) 56%, #f43f5e);
-    --morph-glow-danger: color-mix(in srgb, #e11d48 46%, transparent);
-    --morph-bg-success: color-mix(in srgb, #059669 68%, transparent);
-    --morph-bg-success-soft: color-mix(in srgb, #10b981 23%, transparent);
-    --morph-border-success: color-mix(in srgb, rgba(255, 255, 255, 1) 56%, #10b981);
-    --morph-glow-success: color-mix(in srgb, #059669 46%, transparent);
-    --morph-sheen: linear-gradient(162deg, rgba(242, 250, 255, 0.34) 0%, rgba(242, 250, 255, 0.05) 44%, rgba(0, 0, 0, 0.05) 100%);
-    --morph-border: rgba(255, 255, 255, 0.76);
+    --morph-bg-nested: linear-gradient(180deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.3) 100%);
+    --morph-bg-accent: color-mix(in srgb, var(--accent) 80%, transparent);
+    --morph-bg-warn: rgba(217, 119, 6, 0.82);
+    --morph-bg-danger: rgba(225, 29, 72, 0.82);
+    --morph-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(0, 0, 0, 0.06) 100%);
+    --morph-border: rgba(255, 255, 255, 0.72);
     --morph-border-subtle: rgba(255, 255, 255, 0.52);
-    --morph-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.94), inset 0 -1px 0 rgba(255, 255, 255, 0.24);
-    --morph-highlight-accent: inset 0 1px 0 rgba(255, 255, 255, 0.64), inset 0 -1px 0 rgba(255, 255, 255, 0.17);
+    --morph-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --morph-highlight-accent: inset 0 1px 0 rgba(255, 255, 255, 0.42);
     --morph-recessed: inset 0 1px 2px rgba(15, 23, 42, 0.06);
-    --morph-shadow: 0 2px 8px rgba(15, 23, 42, 0.06), 0 12px 30px -10px rgba(15, 23, 42, 0.14);
-    --morph-shadow-elevated: 0 6px 16px -2px rgba(15, 23, 42, 0.09), 0 20px 40px -12px rgba(15, 23, 42, 0.17);
-    --glass-top-light-rgb: 242, 250, 255;
-    --glass-top-light-opacity: 0.72;
-    --glass-top-light-spread: 58%;
-    --glass-bottom-light-opacity: 0.52;
-    --glass-ambient-orb-opacity: 0.85;
-    --glass-dither-opacity: 0.018;
-    --glass-orb-dur-1: 24s;
-    --glass-orb-dur-2: 31s;
-    --glass-orb-dur-3: 37s;
-    --glass-orb-dur-4: 41s;
+    --morph-shadow: 0 2px 8px rgba(15, 23, 42, 0.05), 0 12px 30px -12px rgba(15, 23, 42, 0.14);
+    --morph-shadow-elevated: 0 4px 14px -2px rgba(15, 23, 42, 0.08), 0 18px 38px -12px rgba(15, 23, 42, 0.2);
 
     --surface: rgba(255, 255, 255, 0.54);
     --surface-elevated: rgba(255, 255, 255, 0.64);
@@ -96,43 +69,21 @@
       radial-gradient(circle at 20% 80%, var(--accent-soft) 0%, transparent 50%),
       linear-gradient(180deg, #060d1b 0%, #030711 100%);
     --morph-blur: blur(16px) saturate(1.42);
-    --morph-bg: linear-gradient(162deg, rgba(26, 38, 60, 0.52) 0%, rgba(11, 18, 34, 0.38) 100%);
-    --morph-bg-elevated: linear-gradient(162deg, rgba(35, 50, 78, 0.64) 0%, rgba(15, 24, 44, 0.5) 100%);
-    --morph-bg-muted: rgba(255, 255, 255, 0.06);
-    --morph-bg-nested: linear-gradient(162deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.07) 100%);
-    --glass-colored-tint-pct: 62%;
-    --glass-colored-soft-pct: 21%;
-    --glass-colored-sheen: linear-gradient(162deg, rgba(222, 240, 255, 0.34) 0%, rgba(222, 240, 255, 0.05) 46%, rgba(0, 0, 0, 0.14) 100%);
-    --morph-bg-accent: color-mix(in srgb, var(--accent) 62%, transparent);
-    --morph-bg-accent-soft: color-mix(in srgb, var(--accent) 21%, transparent);
-    --morph-border-accent: color-mix(in srgb, rgba(222, 240, 255, 1) 44%, var(--accent));
-    --morph-glow-accent: color-mix(in srgb, var(--accent) 55%, transparent);
-    --morph-bg-warn: color-mix(in srgb, #d97706 62%, transparent);
-    --morph-bg-warn-soft: color-mix(in srgb, #f59e0b 21%, transparent);
-    --morph-border-warn: color-mix(in srgb, rgba(222, 240, 255, 1) 44%, #f59e0b);
-    --morph-glow-warn: color-mix(in srgb, #d97706 55%, transparent);
-    --morph-bg-danger: color-mix(in srgb, #e11d48 62%, transparent);
-    --morph-bg-danger-soft: color-mix(in srgb, #f43f5e 21%, transparent);
-    --morph-border-danger: color-mix(in srgb, rgba(222, 240, 255, 1) 44%, #f43f5e);
-    --morph-glow-danger: color-mix(in srgb, #e11d48 55%, transparent);
-    --morph-bg-success: color-mix(in srgb, #059669 62%, transparent);
-    --morph-bg-success-soft: color-mix(in srgb, #10b981 21%, transparent);
-    --morph-border-success: color-mix(in srgb, rgba(222, 240, 255, 1) 44%, #10b981);
-    --morph-glow-success: color-mix(in srgb, #059669 55%, transparent);
-    --morph-sheen: linear-gradient(162deg, rgba(222, 240, 255, 0.26) 0%, rgba(222, 240, 255, 0.04) 44%, rgba(0, 0, 0, 0.12) 100%);
-    --morph-border: rgba(255, 255, 255, 0.18);
-    --morph-border-subtle: rgba(255, 255, 255, 0.12);
-    --morph-highlight: inset 0 1px 0 rgba(222, 240, 255, 0.3), inset 0 -1px 0 color-mix(in srgb, var(--accent) 14%, transparent);
-    --morph-highlight-accent: inset 0 1px 0 rgba(222, 240, 255, 0.56), inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+    --morph-bg: linear-gradient(180deg, rgba(26, 37, 58, 0.54) 0%, rgba(12, 19, 34, 0.44) 100%);
+    --morph-bg-elevated: linear-gradient(180deg, rgba(34, 48, 74, 0.64) 0%, rgba(15, 23, 42, 0.54) 100%);
+    --morph-bg-muted: rgba(255, 255, 255, 0.05);
+    --morph-bg-nested: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.04) 100%);
+    --morph-bg-accent: color-mix(in srgb, var(--accent) 78%, transparent);
+    --morph-bg-warn: rgba(217, 119, 6, 0.76);
+    --morph-bg-danger: rgba(225, 29, 72, 0.78);
+    --morph-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.03) 55%, rgba(0, 0, 0, 0.1) 100%);
+    --morph-border: rgba(255, 255, 255, 0.15);
+    --morph-border-subtle: rgba(255, 255, 255, 0.1);
+    --morph-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    --morph-highlight-accent: inset 0 1px 0 rgba(255, 255, 255, 0.32);
     --morph-recessed: inset 0 1px 3px rgba(2, 6, 23, 0.42);
-    --morph-shadow: 0 2px 8px rgba(2, 6, 23, 0.31), 0 12px 32px -10px rgba(2, 6, 23, 0.74);
-    --morph-shadow-elevated: 0 6px 16px -2px rgba(2, 6, 23, 0.46), 0 20px 42px -12px rgba(2, 6, 23, 0.87);
-    --glass-top-light-rgb: 222, 240, 255;
-    --glass-top-light-opacity: 0.68;
-    --glass-top-light-spread: 56%;
-    --glass-bottom-light-opacity: 0.58;
-    --glass-ambient-orb-opacity: 0.9;
-    --glass-dither-opacity: 0.022;
+    --morph-shadow: 0 2px 8px rgba(2, 6, 23, 0.44), 0 12px 30px -10px rgba(2, 6, 23, 0.74);
+    --morph-shadow-elevated: 0 6px 18px rgba(2, 6, 23, 0.56), 0 22px 42px -12px rgba(2, 6, 23, 0.86);
 
     --surface: rgba(15, 23, 42, 0.52);
     --surface-elevated: rgba(22, 34, 56, 0.62);
@@ -156,6 +107,7 @@
     --accent-ring: rgba(16, 185, 129, 0.48);
     --accent-contrast: #022c22;
   }
+  /* @glass-tokens:end */
 
   html[data-accent='teal'] {
     --accent: #0d9488;
@@ -244,7 +196,7 @@
   }
 }
 
-/* Semantic surface, adaptive morphism & unified design-code utilities (v3.0.0) */
+/* Semantic surface, adaptive morphism & unified design-code utilities (v3.0.0 — f48c59e) */
 .bg-semantic-canvas {
   background-color: var(--bg-canvas);
   background-image: var(--bg-canvas-gradient);
@@ -258,16 +210,12 @@
   color: var(--accent);
 }
 .bg-semantic-accent {
-  background-color: var(--morph-bg-accent);
-  background-image: var(--glass-colored-sheen);
+  background-color: var(--accent);
   color: var(--accent-contrast);
-  box-shadow: var(--morph-highlight-accent);
 }
 .bg-semantic-accent-soft {
-  background-color: var(--morph-bg-accent-soft);
-  background-image: var(--morph-sheen);
+  background-color: var(--accent-soft);
   color: var(--accent);
-  box-shadow: var(--morph-highlight);
 }
 .border-semantic-subtle {
   border-color: var(--border-subtle);
@@ -275,74 +223,68 @@
 .border-semantic-accent {
   border-color: var(--accent-ring);
 }
-/* Unified Single-Source Physical Optical Glassmorphism & Colored Glass Surfaces */
+/* Unified Single-Source Glassmorphism Surfaces & Controls */
 .surface-card-default,
 .surface-card-glass {
-  background: var(--morph-sheen), var(--morph-bg);
+  background: var(--morph-bg);
   color: var(--on-surface);
   border: 1px solid var(--morph-border);
-  border-radius: var(--glass-card-radius);
   box-shadow: var(--morph-highlight), var(--morph-shadow);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-optics, var(--morph-blur));
+  backdrop-filter: var(--morph-blur);
 }
 .surface-card-elevated {
-  background: var(--morph-sheen), var(--morph-bg-elevated);
+  background: var(--morph-bg-elevated);
   color: var(--on-surface);
   border: 1px solid var(--morph-border);
-  border-radius: var(--glass-card-radius);
   box-shadow: var(--morph-highlight), var(--morph-shadow-elevated);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-optics, var(--morph-blur));
+  backdrop-filter: var(--morph-blur);
 }
 .surface-card-muted {
   background-color: var(--morph-bg-muted);
   color: var(--on-surface);
   border: 1px solid var(--morph-border-subtle);
-  border-radius: var(--glass-card-radius);
   box-shadow: var(--morph-recessed);
 }
-/* Colored Glass Surface Variants (Stained / Tinted Optical Glass + Directional Floor Caustics) */
-.ui-glass-accent {
-  background-color: var(--morph-bg-accent-soft);
-  background-image: var(--glass-colored-sheen);
-  border: 1px solid var(--morph-border-accent);
-  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-accent);
-  -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-optics, var(--morph-blur));
-}
+
+/* Semantic Tinted Glass Callouts (DisclaimerModal compatibility — Pure CSS) */
 .ui-glass-warn {
-  background-color: var(--morph-bg-warn-soft);
-  background-image: var(--glass-colored-sheen);
-  border: 1px solid var(--morph-border-warn);
-  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-warn);
+  background: linear-gradient(180deg, rgba(254, 243, 199, 0.72) 0%, rgba(253, 230, 138, 0.56) 100%);
+  border: 1px solid rgba(217, 119, 6, 0.36);
+  box-shadow: var(--morph-highlight), 0 6px 18px -8px rgba(217, 119, 6, 0.24);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-optics, var(--morph-blur));
+  backdrop-filter: var(--morph-blur);
+}
+html.dark .ui-glass-warn {
+  background: linear-gradient(180deg, rgba(120, 53, 15, 0.44) 0%, rgba(69, 26, 3, 0.38) 100%);
+  border-color: rgba(245, 158, 11, 0.34);
+  box-shadow: var(--morph-highlight), 0 8px 22px -8px rgba(2, 6, 23, 0.62);
 }
 .ui-glass-danger {
-  background-color: var(--morph-bg-danger-soft);
-  background-image: var(--glass-colored-sheen);
-  border: 1px solid var(--morph-border-danger);
-  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-danger);
+  background: linear-gradient(180deg, rgba(255, 228, 230, 0.74) 0%, rgba(254, 205, 211, 0.58) 100%);
+  border: 1px solid rgba(225, 29, 72, 0.34);
+  box-shadow: var(--morph-highlight), 0 6px 18px -8px rgba(225, 29, 72, 0.22);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-optics, var(--morph-blur));
+  backdrop-filter: var(--morph-blur);
 }
-.ui-glass-success {
-  background-color: var(--morph-bg-success-soft);
-  background-image: var(--glass-colored-sheen);
-  border: 1px solid var(--morph-border-success);
-  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-success);
-  -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-optics, var(--morph-blur));
+html.dark .ui-glass-danger {
+  background: linear-gradient(180deg, rgba(136, 19, 55, 0.44) 0%, rgba(76, 5, 25, 0.38) 100%);
+  border-color: rgba(244, 63, 94, 0.34);
+  box-shadow: var(--morph-highlight), 0 8px 22px -8px rgba(2, 6, 23, 0.62);
 }
 
 @media (prefers-reduced-transparency: reduce) {
   .surface-card-default,
   .surface-card-elevated,
   .surface-card-glass,
+  .ui-glass-warn,
+  .ui-glass-danger,
   .ui-segmented,
   .ui-pill,
   .ui-btn-primary,
+  .ui-btn-warn,
+  .ui-btn-danger,
   .ui-btn-secondary {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -387,10 +329,10 @@
 }
 .ui-segmented-btn-active {
   background-color: var(--morph-bg-accent);
-  background-image: var(--glass-colored-sheen);
+  background-image: var(--morph-sheen);
   color: var(--accent-contrast);
-  border: 1px solid var(--morph-border-accent);
-  box-shadow: var(--morph-highlight-accent), 0 6px 18px -6px var(--morph-glow-accent);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: var(--morph-highlight-accent), 0 4px 14px -4px var(--accent-ring);
   -webkit-backdrop-filter: var(--morph-blur);
   backdrop-filter: var(--morph-blur);
 }
@@ -408,7 +350,7 @@
   line-height: 1.25;
   word-break: keep-all;
   overflow-wrap: break-word;
-  background: var(--morph-sheen), var(--morph-bg);
+  background: var(--morph-bg);
   color: var(--on-surface-muted);
   border: 1px solid var(--morph-border);
   box-shadow: var(--morph-highlight), 0 2px 8px -4px rgba(15, 23, 42, 0.14);
@@ -421,10 +363,10 @@
 }
 .ui-pill-active {
   background-color: var(--morph-bg-accent);
-  background-image: var(--glass-colored-sheen);
+  background-image: var(--morph-sheen);
   color: var(--accent-contrast);
-  border-color: var(--morph-border-accent);
-  box-shadow: var(--morph-highlight-accent), 0 8px 20px -6px var(--morph-glow-accent);
+  border-color: rgba(255, 255, 255, 0.36);
+  box-shadow: var(--morph-highlight-accent), 0 6px 16px -6px var(--accent-ring);
 }
 .ui-btn-primary {
   display: inline-flex;
@@ -441,12 +383,12 @@
   word-break: keep-all;
   overflow-wrap: break-word;
   background-color: var(--morph-bg-accent);
-  background-image: var(--glass-colored-sheen);
+  background-image: var(--morph-sheen);
   color: var(--accent-contrast);
-  border: 1px solid var(--morph-border-accent);
-  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-accent);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow: var(--morph-highlight-accent), 0 8px 22px -8px var(--accent-ring);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-optics, var(--morph-blur));
+  backdrop-filter: var(--morph-blur);
   transition: transform 120ms ease, filter 140ms ease, opacity 140ms ease;
 }
 .ui-btn-primary:active {
@@ -471,12 +413,12 @@
   word-break: keep-all;
   overflow-wrap: break-word;
   background-color: var(--morph-bg-warn);
-  background-image: var(--glass-colored-sheen);
+  background-image: var(--morph-sheen);
   color: #ffffff;
-  border: 1px solid var(--morph-border-warn);
-  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-warn);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow: var(--morph-highlight-accent), 0 8px 20px -8px rgba(217, 119, 6, 0.55);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-optics, var(--morph-blur));
+  backdrop-filter: var(--morph-blur);
   transition: transform 120ms ease, filter 140ms ease;
 }
 .ui-btn-warn:active {
@@ -497,12 +439,12 @@
   word-break: keep-all;
   overflow-wrap: break-word;
   background-color: var(--morph-bg-danger);
-  background-image: var(--glass-colored-sheen);
+  background-image: var(--morph-sheen);
   color: #ffffff;
-  border: 1px solid var(--morph-border-danger);
-  box-shadow: var(--morph-highlight-accent), var(--morph-caustic-danger);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: var(--morph-highlight-accent), 0 8px 20px -8px rgba(225, 29, 72, 0.5);
   -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-optics, var(--morph-blur));
+  backdrop-filter: var(--morph-blur);
   transition: transform 120ms ease, filter 140ms ease;
 }
 .ui-btn-danger:active {
@@ -584,14 +526,11 @@
   line-height: 1.25;
   word-break: keep-all;
   overflow-wrap: break-word;
-  border: 1px solid var(--morph-border-subtle);
-  background-image: var(--morph-sheen);
-  box-shadow: var(--morph-highlight);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 .ui-toggle-on {
-  background-color: var(--morph-bg-accent);
-  background-image: var(--glass-colored-sheen);
-  box-shadow: var(--morph-highlight-accent), 0 0 0 1px var(--morph-border-accent), 0 4px 12px -4px var(--morph-glow-accent);
+  background-color: var(--accent);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--accent-ring);
 }
 
 /* Fluid Typography & Dynamic Auto-Fit Grid Helpers */
@@ -653,58 +592,7 @@
   }
 }
 
-/* Dual-Hemisphere Overhead Top Key Light + Bottom Rim Up-Light + Living Ambient Orbs */
-.ambient-top-light {
-  position: absolute;
-  top: -18%;
-  left: -12%;
-  right: -12%;
-  height: var(--glass-top-light-spread, 58%);
-  pointer-events: none;
-  opacity: var(--glass-top-light-opacity, 0.72);
-  background: radial-gradient(
-      ellipse 78% 68% at 50% 0%,
-      rgba(var(--glass-top-light-rgb, 242, 250, 255), 0.72) 0%,
-      rgba(var(--glass-top-light-rgb, 242, 250, 255), 0.32) 34%,
-      rgba(var(--glass-top-light-rgb, 242, 250, 255), 0.08) 62%,
-      transparent 82%
-    ),
-    linear-gradient(
-      180deg,
-      rgba(var(--glass-top-light-rgb, 242, 250, 255), 0.32) 0%,
-      transparent 72%
-    );
-  mix-blend-mode: screen;
-}
-html.dark .ambient-top-light {
-  background: radial-gradient(
-      ellipse 76% 64% at 50% 0%,
-      rgba(var(--glass-top-light-rgb, 222, 240, 255), 0.34) 0%,
-      color-mix(in srgb, var(--accent-ambient-strong) 48%, rgba(var(--glass-top-light-rgb, 222, 240, 255), 0.14)) 32%,
-      rgba(var(--glass-top-light-rgb, 222, 240, 255), 0.04) 58%,
-      transparent 80%
-    ),
-    linear-gradient(
-      180deg,
-      rgba(var(--glass-top-light-rgb, 222, 240, 255), 0.14) 0%,
-      transparent 66%
-    );
-}
-.ambient-bottom-light {
-  position: absolute;
-  bottom: -14%;
-  left: -10%;
-  right: -10%;
-  height: 44%;
-  pointer-events: none;
-  opacity: var(--glass-bottom-light-opacity, 0.52);
-  background: radial-gradient(
-    ellipse 80% 72% at 50% 100%,
-    var(--accent-ambient-strong) 0%,
-    var(--accent-soft) 36%,
-    transparent 76%
-  );
-}
+/* Living GPU-composited Ambient Light Orbs (f48c59e exact) */
 .ambient-orb {
   position: absolute;
   border-radius: 9999px;
@@ -717,7 +605,6 @@ html.dark .ambient-top-light {
   left: -18%;
   width: clamp(24rem, 56vmax, 66rem);
   height: clamp(24rem, 56vmax, 66rem);
-  opacity: var(--glass-ambient-orb-opacity, 0.85);
   background: radial-gradient(
     circle at 46% 46%,
     var(--accent-ambient-strong) 0%,
@@ -726,14 +613,13 @@ html.dark .ambient-top-light {
     color-mix(in srgb, var(--accent-soft) 14%, transparent) 66%,
     transparent 78%
   );
-  animation: ambientDriftOne var(--glass-orb-dur-1, 24s) ease-in-out infinite alternate;
+  animation: ambientDriftOne 24s ease-in-out infinite alternate;
 }
 .ambient-orb-2 {
   top: 22%;
   right: -20%;
   width: clamp(22rem, 52vmax, 60rem);
   height: clamp(26rem, 56vmax, 64rem);
-  opacity: calc(var(--glass-ambient-orb-opacity, 0.85) * 0.88);
   background: radial-gradient(
     ellipse at 50% 50%,
     var(--ambient-orb-secondary) 0%,
@@ -741,14 +627,13 @@ html.dark .ambient-top-light {
     color-mix(in srgb, var(--ambient-orb-secondary) 18%, transparent) 52%,
     transparent 76%
   );
-  animation: ambientDriftTwo var(--glass-orb-dur-2, 31s) ease-in-out infinite alternate;
+  animation: ambientDriftTwo 31s ease-in-out infinite alternate;
 }
 .ambient-orb-3 {
   bottom: -18%;
   left: 4%;
   width: clamp(26rem, 60vmax, 68rem);
   height: clamp(20rem, 48vmax, 56rem);
-  opacity: calc(var(--glass-ambient-orb-opacity, 0.85) * 0.92);
   background: radial-gradient(
     ellipse at 50% 50%,
     var(--accent-soft) 0%,
@@ -756,21 +641,20 @@ html.dark .ambient-top-light {
     color-mix(in srgb, var(--ambient-orb-tertiary) 24%, transparent) 54%,
     transparent 76%
   );
-  animation: ambientDriftThree var(--glass-orb-dur-3, 37s) ease-in-out infinite alternate;
+  animation: ambientDriftThree 37s ease-in-out infinite alternate;
 }
 .ambient-orb-4 {
   top: -10%;
   right: 8%;
   width: clamp(24rem, 48vmax, 56rem);
   height: clamp(24rem, 48vmax, 56rem);
-  opacity: calc(var(--glass-ambient-orb-opacity, 0.85) * 0.82);
   background: radial-gradient(
     circle at 50% 50%,
     var(--ambient-orb-tertiary) 0%,
     color-mix(in srgb, var(--accent-soft) 42%, transparent) 32%,
     transparent 74%
   );
-  animation: ambientDriftTwo var(--glass-orb-dur-4, 41s) ease-in-out infinite alternate-reverse;
+  animation: ambientDriftTwo 41s ease-in-out infinite alternate-reverse;
 }
 
 /* Ultra-subtle optical micro-grain dither eliminating 8-bit radial banding on Tablet/Laptop/HiDPI displays */
@@ -778,11 +662,16 @@ html.dark .ambient-top-light {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: var(--glass-dither-opacity, 0.018);
+  opacity: 0.016;
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-repeat: repeat;
   background-size: 140px 140px;
+}
+@media (min-width: 768px), (min-resolution: 2dppx) {
+  .ambient-dither {
+    opacity: 0.024;
+  }
 }
 
 @keyframes ambientDriftOne {
@@ -898,17 +787,16 @@ html.dark .ambient-top-light {
 }
 
 /* Adaptive Visual Quality Tiers (data-visual-quality="high" | "balanced" | "low") */
-/* Balanced: Mobile TBDR optimization (~90% fewer GPU blur/refraction passes; header/nav keep crisp CSS blur) */
-html[data-visual-quality='balanced'] .surface-card-glass,
-html[data-visual-quality='balanced'] .surface-card-elevated {
-  -webkit-backdrop-filter: var(--morph-blur);
-  backdrop-filter: var(--morph-blur);
+/* Balanced: Mobile TBDR optimization + opacity guard (>=0.70) so cards stay legible without blur */
+html[data-visual-quality='balanced'] {
+  --morph-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.7) 100%);
+}
+html.dark[data-visual-quality='balanced'] {
+  --morph-bg: linear-gradient(180deg, rgba(26, 37, 58, 0.76) 0%, rgba(12, 19, 34, 0.7) 100%);
 }
 html[data-visual-quality='balanced'] .surface-card-default,
-html[data-visual-quality='balanced'] .ui-glass-accent,
 html[data-visual-quality='balanced'] .ui-glass-warn,
 html[data-visual-quality='balanced'] .ui-glass-danger,
-html[data-visual-quality='balanced'] .ui-glass-success,
 html[data-visual-quality='balanced'] .ui-segmented,
 html[data-visual-quality='balanced'] .ui-segmented-btn-active,
 html[data-visual-quality='balanced'] .ui-pill,
@@ -930,20 +818,20 @@ html[data-visual-quality='low'] {
   --morph-bg-elevated: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 251, 255, 0.88) 100%);
   --morph-bg-accent: var(--accent);
   --morph-bg-warn: #d97706;
+  --morph-bg-danger: #e11d48;
 }
 html.dark[data-visual-quality='low'] {
   --morph-bg: linear-gradient(180deg, rgba(24, 34, 54, 0.9) 0%, rgba(15, 23, 42, 0.86) 100%);
   --morph-bg-elevated: linear-gradient(180deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.92) 100%);
   --morph-bg-accent: var(--accent);
   --morph-bg-warn: #d97706;
+  --morph-bg-danger: #e11d48;
 }
 html[data-visual-quality='low'] .surface-card-default,
 html[data-visual-quality='low'] .surface-card-elevated,
 html[data-visual-quality='low'] .surface-card-glass,
-html[data-visual-quality='low'] .ui-glass-accent,
 html[data-visual-quality='low'] .ui-glass-warn,
 html[data-visual-quality='low'] .ui-glass-danger,
-html[data-visual-quality='low'] .ui-glass-success,
 html[data-visual-quality='low'] .ui-segmented,
 html[data-visual-quality='low'] .ui-segmented-btn-active,
 html[data-visual-quality='low'] .ui-pill,

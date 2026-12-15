@@ -1,0 +1,5 @@
+v3.0.0
+- 질병 중심 대시보드 허브·단계형 증상 기록(TokenChipInput)·통합 기록 히스토리 및 질병 상세 흐름 개편
+- 순수 CSS 글래스모피즘(상하 패널 통합) 및 기기별 적응형 시각 품질 티어(고화질/균형/절전)·앰비언트 배경 적용
+- 로컬 보안 강화: 600k PBKDF2 + 하드웨어 페퍼, age-encryption.org/v1 표준 백업 암호화, Android 무네트워크 매니페스트 잠금
+- 헤드리스 도메인 CommandResult<T> 단일 쓰기 계층(소프트 삭제·persist-before-commit) 적용

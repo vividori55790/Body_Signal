@@ -126,7 +126,7 @@ const DetailedConditionCard: React.FC<{
               </span>
             )}
           </div>
-          <p className="text-fluid-meta text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-fluid-meta text-[var(--on-surface-muted)] mt-0.5">
             {condition.bodyPart} ·{' '}
             {isEn
               ? `${conditionLogs.length} logs · Avg ${avgIntensity}`
@@ -210,7 +210,7 @@ const DetailedConditionCard: React.FC<{
       {isExpanded && (
         <div className="border-t border-semantic-subtle bg-[var(--morph-bg-muted)] p-3.5 space-y-3">
           <div className="flex flex-wrap justify-between items-center gap-2 text-fluid-meta">
-            <span className="text-slate-500 dark:text-slate-400 font-semibold">
+            <span className="text-[var(--on-surface-muted)] font-semibold">
               {isEn ? 'Recent Logs' : '최근 기록'}
             </span>
             <button
@@ -253,7 +253,7 @@ const DetailedConditionCard: React.FC<{
                     )}
                   </div>
                   {log.notes && (
-                    <span className="text-slate-500 dark:text-slate-400 line-clamp-1">
+                    <span className="text-[var(--on-surface-muted)] line-clamp-1">
                       {log.notes}
                     </span>
                   )}

@@ -1,0 +1,5 @@
+v3.0.0
+- Condition-centric Dashboard hub, staged symptom entry with TokenChipInput, and unified History & Condition Detail workflow
+- Unified pure-CSS glassmorphism with adaptive visual quality tiers (high / balanced / low) and living ambient backdrop
+- Hardened local-first security: 600k PBKDF2 + hardware pepper, age-encryption.org/v1 portable backups, and zero-network Android manifest lock
+- Headless domain CommandResult<T> write layer with soft-delete and persist-before-commit invariants

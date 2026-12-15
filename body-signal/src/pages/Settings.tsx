@@ -2350,7 +2350,7 @@ export const SettingsPage: React.FC = () => {
         <div>
           <span className="ui-pill min-h-[1.75rem] text-slate-500 dark:text-slate-400">
             <Shield size={12} className="text-semantic-accent" />
-            Body Signal Mobile v2.3.0 (Encrypted)
+            Body Signal Mobile v3.0.0 (Encrypted)
           </span>
         </div>
       </div>
