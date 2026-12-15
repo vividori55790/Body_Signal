@@ -28,3 +28,4 @@ android/app/src/main/assets/public/
 *.jks
 key.properties
 .env*
+.verify-artifacts/

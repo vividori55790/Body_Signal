@@ -12,6 +12,9 @@ import {
   BarChart3,
   TrendingDown,
   TrendingUp,
+  AlertTriangle,
+  Activity,
+  Sparkles,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useHealth } from '../context/HealthContext';
@@ -19,12 +22,13 @@ import { useSettings } from '../context/SettingsContext';
 import { Condition, DiagnosticRecord, PainLog, UNASSIGNED_CONDITION_ID } from '../types/health';
 import { triggerHaptic } from '../utils/native';
 import { computeTreatmentMetrics } from '../utils/treatmentMetrics';
+import { isMedicationLinkedToCondition, isMedicationLowStock } from '../utils/medication';
 import { format } from 'date-fns';
 import { LineChart, Line, ResponsiveContainer, YAxis } from 'recharts';
 import CalendarHeatmap from '../components/CalendarHeatmap';
 import QuickPainLogger from '../components/QuickPainLogger';
 import DefaultClosedSuggestion from '../components/DefaultClosedSuggestion';
-import TrustBadge from '../components/TrustBadge';
+import { EmptyState, PageShell, SectionHeader, SurfaceCard } from '../components/ui';
 // 1초 급성 통증 입력은 사용자 요청으로 일시 주석 처리함
 // import { useAcutePain } from '../context/AcutePainContext';
 
@@ -36,13 +40,18 @@ const DetailedConditionCard: React.FC<{
 }> = ({ condition, logs, diagnostics = [], isArchived = false }) => {
   const navigate = useNavigate();
   const { conditions, updateCondition } = useHealth();
-  const { t, resolvedLanguage, deactivateMedicationsForCondition } = useSettings();
+  const { settings, resolvedLanguage, deactivateMedicationsForCondition } = useSettings();
   const isEn = resolvedLanguage === 'en';
   const [isExpanded, setIsExpanded] = useState(false);
 
   const conditionLogs = logs
     .filter((l) => l.conditionId === condition.id)
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+  const linkedActiveMeds = settings.medicationPresets.filter(
+    (p) => p.isActive !== false && isMedicationLinkedToCondition(p, condition.id)
+  );
+  const lowStockMedCount = linkedActiveMeds.filter(isMedicationLowStock).length;
 
   const latestDiagnosis = [...diagnostics].sort((a, b) =>
     b.diagnosisDate.localeCompare(a.diagnosisDate)
@@ -76,42 +85,60 @@ const DetailedConditionCard: React.FC<{
   };
 
   return (
-    <div
-      className={`rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm transition-all overflow-hidden ${
-        isExpanded ? 'ring-1 ring-teal-500/40' : ''
-      }`}
+    <SurfaceCard
+      variant={isArchived ? 'muted' : 'default'}
+      padding="none"
+      accentBorder={isExpanded}
+      className="overflow-hidden transition-all"
     >
-      <div className="p-3.5 flex justify-between items-center select-none">
+      <div className="p-3.5 flex justify-between items-center gap-2">
         <div
-          className="flex-1 min-w-0 pr-2 cursor-pointer hover:opacity-85 transition-opacity"
+          className="flex-1 min-w-0 pr-1 cursor-pointer hover:opacity-85 transition-opacity"
           onClick={() => {
             triggerHaptic();
             navigate(`/condition/${condition.id}`);
           }}
         >
-          <div className="flex items-center gap-2">
-            <h3 className="font-bold text-sm text-slate-800 dark:text-slate-100 truncate underline-offset-2 hover:underline">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <h3 className="font-extrabold text-fluid-section text-slate-900 dark:text-slate-100 underline-offset-2 hover:underline">
               {condition.label}
             </h3>
             {isArchived && (
-              <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 px-2 py-0.5 rounded-full font-bold shrink-0">
-                {isEn ? 'Resolved' : '종료'}
+              <span className="ui-badge bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+                {condition.mergedIntoConditionId
+                  ? isEn
+                    ? 'Merged'
+                    : '병합됨'
+                  : isEn
+                  ? 'Archived'
+                  : '보관'}
+              </span>
+            )}
+            {!isArchived && linkedActiveMeds.length > 0 && (
+              <span className="ui-badge bg-blue-500/15 dark:bg-blue-400/20 text-blue-700 dark:text-blue-300 shrink-0">
+                <Pill size={11} /> {linkedActiveMeds.length}
+              </span>
+            )}
+            {!isArchived && lowStockMedCount > 0 && (
+              <span className="ui-badge bg-[var(--inner-warn-bg)] text-[var(--inner-warn-text)] shrink-0">
+                <AlertTriangle size={11} />
+                {isEn ? 'Low stock' : '약 부족'}
               </span>
             )}
           </div>
-          <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+          <p className="text-fluid-meta text-[var(--on-surface-muted)] mt-0.5">
             {condition.bodyPart} ·{' '}
             {isEn
               ? `${conditionLogs.length} logs · Avg ${avgIntensity}`
               : `${conditionLogs.length}건 · 평균 ${avgIntensity}`}
           </p>
           {latestDiagnosis && (
-            <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-[10px] font-bold text-teal-700 dark:text-teal-300 max-w-full truncate">
-              <Calendar size={10} className="shrink-0" />
-              <span className="truncate">
+            <div className="mt-1.5 ui-badge bg-semantic-accent-soft">
+              <Calendar size={11} className="shrink-0" />
+              <span>
                 {isEn
                   ? `Dx ${latestDiagnosis.diagnosisDate} · ${latestDiagnosis.diagnosisName}`
-                  : `진단 ${latestDiagnosis.diagnosisDate} · ${latestDiagnosis.diagnosisName}`}
+                  : `진료 ${latestDiagnosis.diagnosisDate} · ${latestDiagnosis.diagnosisName}`}
               </span>
             </div>
           )}
@@ -132,11 +159,11 @@ const DetailedConditionCard: React.FC<{
             triggerHaptic();
             setIsExpanded(!isExpanded);
           }}
-          className="flex items-center gap-2.5 text-right shrink-0 p-1 -mr-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          className="flex items-center gap-2 text-right shrink-0 p-1.5 -mr-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
         >
           {lastLog && (
             <span
-              className={`px-2 py-0.5 rounded-lg text-sm font-black ${
+              className={`px-2 py-0.5 rounded-lg text-sm font-black tabular-nums ${
                 lastLog.intensity >= 8
                   ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
                   : lastLog.intensity >= 5
@@ -159,13 +186,21 @@ const DetailedConditionCard: React.FC<{
             triggerHaptic();
             navigate(`/condition/${condition.id}`);
           }}
-          className={`px-3.5 opacity-80 cursor-pointer select-none ${isExpanded ? 'h-14 py-1' : 'h-8'}`}
+          className={`px-3.5 opacity-85 cursor-pointer select-none ${
+            isExpanded ? 'h-14 py-1' : 'h-8'
+          }`}
         >
           <div className="w-full h-full pointer-events-none">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chartData} accessibilityLayer={false}>
                 <YAxis domain={[0, 10]} hide />
-                <Line type="monotone" dataKey="value" stroke="#0d9488" strokeWidth={2} dot={isExpanded} />
+                <Line
+                  type="monotone"
+                  dataKey="value"
+                  stroke="var(--accent)"
+                  strokeWidth={2}
+                  dot={isExpanded}
+                />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -173,51 +208,61 @@ const DetailedConditionCard: React.FC<{
       )}
 
       {isExpanded && (
-        <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 p-3.5 space-y-3">
-          <div className="flex justify-between items-center text-xs">
-            <span className="text-slate-500 font-semibold">{isEn ? 'Recent Logs' : '최근 기록'}</span>
+        <div className="border-t border-semantic-subtle p-3.5 space-y-3">
+          <div className="flex flex-wrap justify-between items-center gap-2 text-fluid-meta">
+            <span className="text-[var(--on-surface-muted)] font-semibold">
+              {isEn ? 'Recent Logs' : '최근 기록'}
+            </span>
             <button
               type="button"
               onClick={handleToggleArchive}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+              className="ui-btn-secondary min-h-[2rem] py-1 px-2.5"
             >
               <CheckCircle size={12} />
-              {isArchived ? t('restoreCondition') : t('archiveCondition')}
+              {isArchived
+                ? isEn
+                  ? 'Resume'
+                  : '기록 재개'
+                : isEn
+                ? 'Archive'
+                : '기록 종료(보관)'}
             </button>
           </div>
 
           {recentThreeLogs.length > 0 && (
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               {recentThreeLogs.map((log) => (
                 <div
                   key={log.id}
-                  className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs"
+                  className="p-2.5 rounded-xl bg-[var(--inner-bg)] flex flex-wrap items-center justify-between text-fluid-meta gap-2"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-black text-[11px] text-slate-700 dark:text-slate-200">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="font-black text-slate-800 dark:text-slate-100 tabular-nums">
                       NRS {log.intensity}
                     </span>
-                    <span className="text-slate-400 text-[11px] shrink-0">
+                    <span className="text-slate-400 shrink-0">
                       {new Date(log.date).toLocaleDateString(isEn ? 'en-US' : 'ko-KR', {
                         month: 'numeric',
                         day: 'numeric',
                       })}
                     </span>
                     {log.medication && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 font-bold truncate">
+                      <span className="ui-badge bg-blue-50/80 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300">
                         {log.medication}
                       </span>
                     )}
                   </div>
                   {log.notes && (
-                    <span className="text-[11px] text-slate-400 truncate max-w-[110px]">{log.notes}</span>
+                    <span className="text-[var(--on-surface-muted)] line-clamp-1">
+                      {log.notes}
+                    </span>
                   )}
                 </div>
               ))}
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="auto-grid-2">
             <button
               type="button"
               aria-label="이 질환 상세 기록"
@@ -225,7 +270,7 @@ const DetailedConditionCard: React.FC<{
                 triggerHaptic();
                 navigate('/entry', { state: { selectedConditionId: condition.id } });
               }}
-              className="py-2 px-3 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center justify-center gap-1"
+              className="ui-btn-primary"
             >
               <Plus size={14} /> {isEn ? 'Add Symptom' : '증상 추가'}
             </button>
@@ -235,14 +280,14 @@ const DetailedConditionCard: React.FC<{
                 triggerHaptic();
                 navigate(`/condition/${condition.id}`);
               }}
-              className="py-2 px-3 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1"
+              className="ui-btn-secondary"
             >
-              {isEn ? 'Details' : '질병 상세'} <ArrowRight size={13} />
+              {isEn ? 'Condition Hub' : '질병 허브'} <ArrowRight size={13} />
             </button>
           </div>
         </div>
       )}
-    </div>
+    </SurfaceCard>
   );
 };
 
@@ -261,13 +306,13 @@ export const DashboardPage: React.FC = () => {
   const [filter, setFilter] = useState<'All' | 'Critical' | 'Improved'>('All');
   const [showArchived, setShowArchived] = useState(false);
   const [showQuickLogger, setShowQuickLogger] = useState(
-    settings.defaultQuickLoggerOpen ?? true
+    settings.defaultQuickLoggerOpen ?? false
   );
   const [usedQuickLogger, setUsedQuickLogger] = useState(false);
   const [showQuickLoggerPrompt, setShowQuickLoggerPrompt] = useState(false);
 
   useEffect(() => {
-    setShowQuickLogger(settings.defaultQuickLoggerOpen ?? true);
+    setShowQuickLogger(settings.defaultQuickLoggerOpen ?? false);
   }, [settings.defaultQuickLoggerOpen]);
 
   const handleToggleQuickLogger = async () => {
@@ -284,6 +329,7 @@ export const DashboardPage: React.FC = () => {
       setShowQuickLogger(true);
     }
   };
+
   const [dismissedMedId, setDismissedMedId] = useState<string | null>(null);
   const [medRatingSaved, setMedRatingSaved] = useState<boolean>(false);
   const [selectedSideEffects, setSelectedSideEffects] = useState<string[]>([]);
@@ -309,7 +355,9 @@ export const DashboardPage: React.FC = () => {
     [unassignedLogs]
   );
 
-  const recentLogs = logs.filter((l) => nowMs - new Date(l.date).getTime() <= 7 * 24 * 60 * 60 * 1000);
+  const recentLogs = logs.filter(
+    (l) => nowMs - new Date(l.date).getTime() <= 7 * 24 * 60 * 60 * 1000
+  );
   const weeklyAvg = recentLogs.length
     ? (recentLogs.reduce((a, b) => a + b.intensity, 0) / recentLogs.length).toFixed(1)
     : '0';
@@ -377,113 +425,189 @@ export const DashboardPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4 pb-24 text-slate-800 dark:text-slate-100 space-y-4">
-      {/* 1. Compact Header + Trust Pill + Weekly Summary */}
-      <header className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight">{t('dashTitle')}</h1>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5">
-              <span>
-                {isEn
-                  ? `${activeConditions.length} tracked · ${logs.length} logs · 7d avg `
-                  : `추적 질병 ${activeConditions.length}개 · 누적 ${logs.length}건 · 7일 평균 `}
-                <strong className="text-slate-700 dark:text-slate-200">{weeklyAvg}</strong>
-              </span>
-              {unassignedLogs.length > 0 && (
-                <button
-                  type="button"
-                  onClick={openGroupModal}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[10px] font-extrabold border border-amber-300/70 dark:border-amber-800"
-                >
-                  {isEn ? `${unassignedLogs.length} unassigned` : `미분류 ${unassignedLogs.length}건`}
-                </button>
-              )}
-            </p>
-          </div>
-          <TrustBadge compact />
-        </div>
-
-        {/* Primary Entry Row (1-Sec Acute Mode commented out per feedback; Full Entry + 3-Sec Quick Logger remain) */}
-        <div className="grid grid-cols-1 gap-2">
-          {/* 1초 급성 입력 일시 주석 처리
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic();
-              openAcute();
-            }}
-            aria-label="🚨 지금 너무 아파요 (1초 급성 통증 기록)"
-            className="py-2.5 px-3 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-98 transition-all"
-          >
-            <Zap size={14} /> {isEn ? '1-Sec Acute Log' : '1초 급성 기록'}
-          </button>
-          */}
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic();
-              navigate('/entry');
-            }}
-            className="py-2.5 px-3 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-98 transition-all"
-          >
-            <Plus size={15} /> {isEn ? 'Full Entry' : '상세 기록'}
-          </button>
-        </div>
-
+    <PageShell
+      title={t('dashTitle')}
+      subtitle={
+        isEn
+          ? `${activeConditions.length} tracked · ${logs.length} logs · 7d avg ${weeklyAvg}`
+          : `추적 질병 ${activeConditions.length}개 · 누적 ${logs.length}건 · 7일 평균 ${weeklyAvg}`
+      }
+      headerActions={
         <button
           type="button"
-          onClick={handleToggleQuickLogger}
-          className="w-full py-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1 hover:text-teal-600"
+          onClick={() => {
+            triggerHaptic();
+            navigate('/entry');
+          }}
+          className="ui-btn-primary min-h-[2.25rem] py-1.5 px-3.5"
         >
-          {showQuickLogger
-            ? isEn
-              ? 'Collapse Quick Logger ▲'
-              : '빠른 기록 접기 ▲'
-            : isEn
-            ? 'Expand 3-Sec Quick Logger ▼'
-            : '홈에서 바로 3초 기록 펼치기 ▼'}
+          <Plus size={15} /> {isEn ? 'Record' : '기록'}
         </button>
+      }
+    >
+      {/* 1초 급성 입력 일시 주석 처리 (Layout 플로팅 SOS 위젯으로 대체 유지)
+      <button
+        type="button"
+        onClick={() => {
+          triggerHaptic();
+          openAcute();
+        }}
+        aria-label="🚨 지금 너무 아파요 (1초 급성 통증 기록)"
+      />
+      */}
 
-        {showQuickLoggerPrompt && (
-          <DefaultClosedSuggestion
-            featureName={isEn ? 'Quick Logger' : '홈 3초 기록'}
-            onConfirmDefaultClosed={async () => {
-              triggerHaptic();
-              await setDefaultQuickLoggerOpen(false);
-              setShowQuickLoggerPrompt(false);
-            }}
-            onKeepOpen={async () => {
-              triggerHaptic();
-              await recordCollapsibleDismissal('quickLogger', true);
-              setShowQuickLoggerPrompt(false);
-            }}
-          />
+      {/* 1. HERO: Condition-Centric Hub (Active Tracked Conditions First) */}
+      <section className="space-y-3">
+        <SectionHeader
+          title={isEn ? 'Tracked Conditions' : '추적 중인 질병'}
+          count={activeConditions.length}
+          icon={<Activity size={16} />}
+          action={
+            <div className="flex flex-wrap gap-1.5">
+              {(['All', 'Critical', 'Improved'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic();
+                    setFilter(f);
+                  }}
+                  className={`ui-pill min-h-[2rem] px-3 ${filter === f ? 'ui-pill-active' : ''}`}
+                >
+                  {f === 'All'
+                    ? t('filterAll')
+                    : f === 'Critical'
+                    ? t('filterCritical')
+                    : t('filterImproved')}
+                </button>
+              ))}
+            </div>
+          }
+        />
+
+        {unassignedLogs.length > 0 && (
+          <SurfaceCard
+            variant="elevated"
+            padding="sm"
+            className="border-amber-300 dark:border-amber-700/80 flex flex-wrap items-center justify-between gap-2.5"
+          >
+            <div className="min-w-[11rem] flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                <p className="text-fluid-body font-extrabold text-amber-950 dark:text-amber-200">
+                  {isEn
+                    ? `${unassignedLogs.length} unassigned logs need grouping`
+                    : `질병 미분류 증상 ${unassignedLogs.length}건 · 분류가 필요해요`}
+                </p>
+              </div>
+              <p className="text-fluid-meta text-amber-800 dark:text-amber-400 mt-0.5">
+                {unassignedPreviewParts.length > 0
+                  ? isEn
+                    ? `Group ${unassignedPreviewParts.join(', ')} logs under a condition to track trends`
+                    : `${unassignedPreviewParts.join(', ')} 기록을 질병으로 묶어 추이를 추적하세요`
+                  : isEn
+                  ? 'Group logs under a condition to view unified self-log trends'
+                  : '질병으로 묶어 자가 기록 추이와 약물을 함께 관리하세요'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openGroupModal}
+              className="ui-btn-warn shrink-0 min-h-[2.25rem]"
+            >
+              <FolderPlus size={14} /> {isEn ? 'Group' : '분류하기'}
+            </button>
+          </SurfaceCard>
         )}
 
-        {showQuickLogger && (
-          <QuickPainLogger
-            onSaved={async () => {
-              setUsedQuickLogger(true);
-              setShowQuickLoggerPrompt(false);
-              await recordCollapsibleDismissal('quickLogger', true);
-            }}
+        {activeConditions.length === 0 && unassignedLogs.length === 0 ? (
+          <EmptyState
+            icon={<Sparkles size={18} />}
+            title={t('startFirstRecord')}
+            description={
+              isEn
+                ? 'Start by adding a condition you are tracking or logging a symptom.'
+                : '추적 중인 질병을 등록하거나 첫 증상을 기록해 관리 허브를 시작하세요.'
+            }
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic();
+                  navigate('/entry', { state: { initialDraft: { mode: 'new' } } });
+                }}
+                className="ui-btn-primary"
+              >
+                <Plus size={14} /> {isEn ? 'Add First Condition' : '첫 질병 · 증상 기록'}
+              </button>
+            }
           />
+        ) : filteredConditions.length === 0 && activeConditions.length > 0 ? (
+          <EmptyState
+            title={isEn ? 'No conditions match this filter' : '선택한 조건에 해당하는 질병이 없습니다'}
+            action={
+              <button
+                type="button"
+                onClick={() => setFilter('All')}
+                className="text-xs font-bold text-semantic-accent underline"
+              >
+                {t('filterAll')}
+              </button>
+            }
+          />
+        ) : (
+          <div className="space-y-2.5">
+            {filteredConditions.map((c) => (
+              <DetailedConditionCard
+                key={c.id}
+                condition={c}
+                logs={logs}
+                diagnostics={diagnosticRecords.filter((d) => d.conditionId === c.id)}
+              />
+            ))}
+          </div>
         )}
-      </header>
+
+        {archivedConditions.length > 0 && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setShowArchived(!showArchived)}
+              className="text-xs font-bold text-slate-400 underline"
+            >
+              {showArchived ? t('hideArchived') : t('showArchived')} ({archivedConditions.length})
+            </button>
+            {showArchived && (
+              <div className="mt-2 space-y-2">
+                {archivedConditions.map((c) => (
+                  <DetailedConditionCard
+                    key={c.id}
+                    condition={c}
+                    logs={logs}
+                    diagnostics={diagnosticRecords.filter((d) => d.conditionId === c.id)}
+                    isArchived
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* 2. Medication Follow-up Card (Only when pending within 24h) */}
       {recentMedLog && (
-        <div className="rounded-2xl border border-blue-200 dark:border-blue-900 bg-white dark:bg-slate-900 p-3.5 shadow-sm space-y-2.5">
+        <SurfaceCard variant="elevated" accentBorder className="space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Pill size={16} className="text-blue-600 dark:text-blue-400" />
+              <Pill size={16} className="text-semantic-accent" />
               <div>
-                <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase block">
-                  {isEn ? 'Medication Follow-up' : '약효 확인 및 재평가'} · {elapsedBadge}
+                <span className="text-[10px] font-bold text-semantic-accent uppercase block">
+                  {isEn ? 'Post-Med Check' : '약효 확인 및 재평가'} · {elapsedBadge}
                 </span>
                 <h3 className="font-bold text-xs">
-                  {isEn ? 'Did the medication help relieve your pain?' : '방금 드신 약의 효과가 나타났나요?'}
+                  {isEn
+                    ? 'How did your symptoms change after taking medication?'
+                    : '방금 드신 약의 효과가 나타났나요?'}
                 </h3>
               </div>
             </div>
@@ -502,13 +626,15 @@ export const DashboardPage: React.FC = () => {
               {recentMedCondition ? ` (${recentMedCondition.label})` : ''}
             </span>
             <span>
-              {isEn ? `Initial NRS ${recentMedLog.intensity}` : `복용 시 NRS ${recentMedLog.intensity}`}
+              {isEn
+                ? `Initial NRS ${recentMedLog.intensity}`
+                : `복용 시 NRS ${recentMedLog.intensity}`}
             </span>
           </div>
 
           {medRatingSaved ? (
-            <div className="p-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs text-center">
-              {isEn ? 'Medication response saved' : '약효 반응이 저장되었습니다'}
+            <div className="p-2.5 rounded-xl bg-semantic-accent font-bold text-xs text-center">
+              {isEn ? 'Post-medication log saved' : '복약 후 경과가 저장되었습니다'}
             </div>
           ) : (
             <>
@@ -536,34 +662,34 @@ export const DashboardPage: React.FC = () => {
                   );
                 })}
               </div>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="auto-grid-4">
                 {[
                   {
-                    label: isEn ? 'Much Better' : '훨씬 편해요',
+                    label: isEn ? 'Much Lower' : '훨씬 편해요',
                     val: Math.max(0, recentMedLog.intensity - 3),
-                    cls: 'bg-emerald-600 text-white',
+                    cls: 'bg-emerald-600/90 text-white border-white/25',
                   },
                   {
-                    label: isEn ? 'Better' : '덜 아파요',
+                    label: isEn ? 'Lower' : '덜 아파요',
                     val: Math.max(0, recentMedLog.intensity - 1),
-                    cls: 'bg-teal-600 text-white',
+                    cls: 'bg-teal-600/90 text-white border-white/25',
                   },
                   {
                     label: isEn ? 'Same' : '비슷해요',
                     val: recentMedLog.intensity,
-                    cls: 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200',
+                    cls: 'ui-btn-secondary',
                   },
                   {
-                    label: isEn ? 'Worse' : '더 아파요',
+                    label: isEn ? 'Higher' : '더 아파요',
                     val: Math.min(10, recentMedLog.intensity + 1),
-                    cls: 'bg-rose-700 text-white',
+                    cls: 'bg-rose-700/90 text-white border-white/25',
                   },
                 ].map((opt) => (
                   <button
                     key={opt.label}
                     type="button"
                     onClick={() => handleSelectMedResponse(opt.val)}
-                    className={`py-2 px-1 rounded-xl font-bold text-[11px] ${opt.cls}`}
+                    className={`min-h-[2.375rem] py-2 px-1.5 rounded-xl border font-bold text-fluid-meta shadow-sm active:scale-95 transition-transform ${opt.cls}`}
                   >
                     {opt.label}
                   </button>
@@ -571,16 +697,45 @@ export const DashboardPage: React.FC = () => {
               </div>
             </>
           )}
-        </div>
+        </SurfaceCard>
       )}
 
-      {/* 3. Quantitative Treatment Summary (Shown once user has meaningful tracking activity) */}
+      {/* 3. Single-Layer Collapsible 3-Second Quick Logger (Standard Morphism) */}
+      <div className="space-y-2">
+        <QuickPainLogger
+          isExpanded={showQuickLogger}
+          onToggleCollapse={handleToggleQuickLogger}
+          onSaved={async () => {
+            setUsedQuickLogger(true);
+            setShowQuickLoggerPrompt(false);
+            await recordCollapsibleDismissal('quickLogger', true);
+          }}
+        />
+
+        {showQuickLoggerPrompt && (
+          <DefaultClosedSuggestion
+            featureName={isEn ? 'Quick Logger' : '홈 3초 기록'}
+            onConfirmDefaultClosed={async () => {
+              triggerHaptic();
+              await setDefaultQuickLoggerOpen(false);
+              setShowQuickLoggerPrompt(false);
+            }}
+            onKeepOpen={async () => {
+              triggerHaptic();
+              await recordCollapsibleDismissal('quickLogger', true);
+              setShowQuickLoggerPrompt(false);
+            }}
+          />
+        )}
+      </div>
+
+      {/* 4. Self-Log Trend Summary (Non-Medical Terminology C-01) */}
       {metrics.hasEnoughUsage && (
-        <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-gradient-to-br from-white to-emerald-50/50 dark:from-slate-900 dark:to-emerald-950/20 p-3.5 shadow-sm space-y-2.5">
+        <SurfaceCard className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-[11px] font-extrabold text-emerald-800 dark:text-emerald-300 uppercase flex items-center gap-1.5">
-              <BarChart3 size={14} className="text-emerald-600 dark:text-emerald-400" />
-              {isEn ? 'Treatment & Pain Outcome Summary' : '질병 치료 · 통증 개선 요약'}
+            <h3 className="text-[11px] font-extrabold text-semantic-accent uppercase flex items-center gap-1.5">
+              <BarChart3 size={14} />
+              {isEn ? 'Self-Log & Trend Overview' : '기록·경과 요약'}
             </h3>
             <button
               type="button"
@@ -588,45 +743,45 @@ export const DashboardPage: React.FC = () => {
                 triggerHaptic();
                 navigate('/history?tab=stats');
               }}
-              className="text-[11px] font-bold text-teal-700 dark:text-teal-400 flex items-center gap-0.5 hover:underline"
+              className="text-[11px] font-bold text-semantic-accent flex items-center gap-0.5 hover:underline"
             >
               {isEn ? 'Full Stats' : '상세 통계'} <ArrowRight size={11} />
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800 py-2 px-1">
-              <span className="text-[10px] font-bold text-slate-400 block">
-                {isEn ? 'Resolved' : '치료 완료'}
+          <div className="auto-grid-3 text-center">
+            <div className="rounded-xl bg-[var(--inner-bg)] py-2.5 px-2">
+              <span className="text-fluid-meta font-bold text-[var(--on-surface-muted)] block">
+                {isEn ? 'Archived' : '기록 종료(보관)'}
               </span>
-              <strong className="text-sm font-black text-emerald-600 dark:text-emerald-400">
+              <strong className="text-fluid-section font-black text-semantic-accent tabular-nums">
                 {metrics.archivedConditionsCount}
-                <span className="text-[10px] font-normal text-slate-400">
+                <span className="text-fluid-meta font-normal text-[var(--on-surface-muted)]">
                   /{metrics.totalConditions}
                   {isEn ? '' : '개'}
                 </span>
               </strong>
             </div>
 
-            <div className="rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800 py-2 px-1">
-              <span className="text-[10px] font-bold text-slate-400 block">
-                {isEn ? 'Improved' : '개선된 질병'}
+            <div className="rounded-xl bg-[var(--inner-bg)] py-2.5 px-2">
+              <span className="text-fluid-meta font-bold text-[var(--on-surface-muted)] block">
+                {isEn ? 'Lowered Trend' : '점수 하락 추이'}
               </span>
-              <strong className="text-sm font-black text-slate-800 dark:text-slate-100">
+              <strong className="text-fluid-section font-black text-slate-800 dark:text-slate-100 tabular-nums">
                 {metrics.improvedConditionsCount}
-                <span className="text-[10px] font-normal text-slate-400">
+                <span className="text-fluid-meta font-normal text-[var(--on-surface-muted)]">
                   /{metrics.comparableConditionsCount}
                   {isEn ? '' : '개'}
                 </span>
               </strong>
             </div>
 
-            <div className="rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800 py-2 px-1">
-              <span className="text-[10px] font-bold text-slate-400 block">
-                {isEn ? 'Pain Delta' : '통증 개선'}
+            <div className="rounded-xl bg-[var(--inner-bg)] py-2.5 px-2">
+              <span className="text-fluid-meta font-bold text-[var(--on-surface-muted)] block">
+                {isEn ? 'Score Delta' : '자가 점수 변화'}
               </span>
               <strong
-                className={`text-sm font-black inline-flex items-center justify-center gap-0.5 ${
+                className={`text-fluid-section font-black inline-flex items-center justify-center gap-0.5 tabular-nums ${
                   metrics.overallPainDelta !== null && metrics.overallPainDelta < 0
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : metrics.overallPainDelta !== null && metrics.overallPainDelta > 0
@@ -653,12 +808,14 @@ export const DashboardPage: React.FC = () => {
               </strong>
             </div>
           </div>
-        </div>
+        </SurfaceCard>
       )}
 
-      {/* 4. Overall Pain Heatmap */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 shadow-sm space-y-2">
-        <h3 className="text-[11px] font-bold text-slate-400 uppercase">{t('overallPainHeatmap')}</h3>
+      {/* 5. Overall Symptom Heatmap */}
+      <SurfaceCard padding="sm" className="space-y-2">
+        <h3 className="text-[11px] font-bold text-slate-400 uppercase">
+          {t('overallPainHeatmap')}
+        </h3>
         <CalendarHeatmap
           logs={logs}
           diagnosticRecords={diagnosticRecords}
@@ -669,113 +826,8 @@ export const DashboardPage: React.FC = () => {
             });
           }}
         />
-      </div>
-
-      {/* 5. Unassigned (Unknown Cause) Symptoms Grouping Signal Card */}
-      {unassignedLogs.length > 0 && (
-        <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/25 p-3.5 flex items-center justify-between gap-2 shadow-sm">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
-              <p className="text-xs font-extrabold text-amber-950 dark:text-amber-200">
-                {isEn
-                  ? `${unassignedLogs.length} unassigned logs need grouping`
-                  : `질병 미분류 증상 ${unassignedLogs.length}건 · 분류가 필요해요`}
-              </p>
-            </div>
-            <p className="text-[11px] text-amber-800 dark:text-amber-400 truncate mt-0.5">
-              {unassignedPreviewParts.length > 0
-                ? isEn
-                  ? `Group ${unassignedPreviewParts.join(', ')} logs under a condition to track trends`
-                  : `${unassignedPreviewParts.join(', ')} 기록을 질병으로 묶어 추이를 추적하세요`
-                : isEn
-                ? 'Once diagnosed, group logs under a condition to see trends & stats'
-                : '진단명이 확인되면 질병으로 묶어 추이와 통계를 확인하세요'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={openGroupModal}
-            className="shrink-0 px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-extrabold flex items-center gap-1 shadow-sm"
-          >
-            <FolderPlus size={14} /> {isEn ? 'Group' : '분류하기'}
-          </button>
-        </div>
-      )}
-
-      {/* 5. Tracked Diseases List */}
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-bold text-slate-500 uppercase">
-            {isEn ? 'Tracked Conditions' : '추적 중인 질병'}
-          </h2>
-          <div className="flex gap-1.5">
-            {(['All', 'Critical', 'Improved'] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => {
-                  triggerHaptic();
-                  setFilter(f);
-                }}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                  filter === f
-                    ? 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900'
-                    : 'bg-white dark:bg-slate-900 text-slate-500 border border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                {f === 'All' ? t('filterAll') : f === 'Critical' ? t('filterCritical') : t('filterImproved')}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {activeConditions.length === 0 && unassignedLogs.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-center space-y-1.5">
-            <h3 className="font-bold text-sm text-slate-700 dark:text-slate-200">{t('startFirstRecord')}</h3>
-            <p className="text-xs text-slate-400">
-              {isEn
-                ? 'Use the buttons above to log pain or unassigned symptoms.'
-                : '상단 버튼으로 통증이나 원인 미상 증상을 먼저 기록해 보세요.'}
-            </p>
-          </div>
-        )}
-
-        {filteredConditions.map((c) => (
-          <DetailedConditionCard
-            key={c.id}
-            condition={c}
-            logs={logs}
-            diagnostics={diagnosticRecords.filter((d) => d.conditionId === c.id)}
-          />
-        ))}
-
-        {archivedConditions.length > 0 && (
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => setShowArchived(!showArchived)}
-              className="text-xs font-bold text-slate-400 underline"
-            >
-              {showArchived ? t('hideArchived') : t('showArchived')} ({archivedConditions.length})
-            </button>
-            {showArchived && (
-              <div className="mt-2 space-y-2">
-                {archivedConditions.map((c) => (
-                  <DetailedConditionCard
-                    key={c.id}
-                    condition={c}
-                    logs={logs}
-                    diagnostics={diagnosticRecords.filter((d) => d.conditionId === c.id)}
-                    isArchived
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-    </div>
+      </SurfaceCard>
+    </PageShell>
   );
 };
 

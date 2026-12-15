@@ -23,7 +23,6 @@ import {
   X,
   Vibrate,
   ChevronRight,
-  ArrowLeft,
   Bot,
   RefreshCw,
   Server,
@@ -39,9 +38,10 @@ import {
 import BrandLogo, { LOGO_VARIANT_OPTIONS } from '../components/BrandLogo';
 import { PinModal } from '../components/PinModal';
 import DisclaimerModal from '../components/DisclaimerModal';
+import TrustBadge from '../components/TrustBadge';
 import { useAuthorizedDelete } from '../components/DeleteAuthModal';
-import { ThemeAccentId } from '../types/health';
-import { SurfaceCard } from '../components/ui';
+import { ThemeAccentId, VisualQualityPreference } from '../types/health';
+import { PageShell, SurfaceCard } from '../components/ui';
 import { triggerHaptic } from '../utils/native';
 import { formatMedicationPreset } from '../utils/medication';
 import { testLocalLlmConnection, isOnDeviceLlmEndpoint } from '../utils/localLlm';
@@ -50,6 +50,12 @@ import {
   decryptBackupWithPassphrase,
   inspectBackupEnvelope,
 } from '../utils/crypto';
+import {
+  buildPlaintextVaultJson,
+  decryptVaultFromAge,
+  encryptVaultToAge,
+  isAgeEncryptedBytes,
+} from '../utils/ageVault';
 import { CURRENT_SCHEMA_VERSION } from '../types/health';
 import { toLocalYmd } from '../utils/dateUtils';
 import {
@@ -58,6 +64,9 @@ import {
   generateRecoveryCodes,
   verifyTotpCode,
 } from '../utils/totp';
+import { copySensitiveText } from '../utils/clipboard';
+import { isNativeAndroidSecureAuth } from '../utils/secureAuthBridge';
+import { VaultSecretMode } from '../utils/storage';
 
 type SettingsSection = 'root' | 'general' | 'security' | 'presets' | 'data' | 'labs';
 
@@ -85,11 +94,14 @@ export const SettingsPage: React.FC = () => {
   const {
     settings,
     resolvedLanguage,
+    resolvedVisualQuality,
     t,
     setLanguage,
     setTheme,
     setThemeAccent,
+    setVisualQuality,
     setHaptics,
+    setLockScreenAnimation,
     setQuickSos,
     setShowDiagnosticsTab,
     setDefaultQuickLoggerOpen,
@@ -111,6 +123,9 @@ export const SettingsPage: React.FC = () => {
   const {
     isPinSet,
     pinLengthHint,
+    secretMode,
+    isHardwareBound,
+    kdfIterations,
     isOsCredentialOnly,
     setupNewPin,
     isBiometricAvailable,
@@ -121,13 +136,16 @@ export const SettingsPage: React.FC = () => {
     disableTotp,
     unlockApp,
     beginExternalPickerGrace,
+    endExternalPickerGrace,
   } = useAuth();
+  const isNativeAndroid = isNativeAndroidSecureAuth();
   const { requestAuthorizedDelete, authModal: deleteAuthModal } = useAuthorizedDelete();
 
   // Modals state
   const [pinModalMode, setPinModalMode] = useState<'set' | 'change' | 'unlock' | null>(null);
+  const [pinTargetSecretMode, setPinTargetSecretMode] = useState<VaultSecretMode>('pin6');
   const [pendingSecurityAction, setPendingSecurityAction] = useState<
-    'toggleBiometric' | 'changePin' | 'disableTotp' | null
+    'toggleBiometric' | 'changePin' | 'switchPassphrase' | 'enableTotp' | 'disableTotp' | null
   >(null);
   const [osRecoveryPinModal, setOsRecoveryPinModal] = useState<string | null>(null);
   const [csvWarningModalOpen, setCsvWarningModalOpen] = useState(false);
@@ -157,7 +175,11 @@ export const SettingsPage: React.FC = () => {
   const [backupPassphrase, setBackupPassphrase] = useState('');
   const [backupPassphraseConfirm, setBackupPassphraseConfirm] = useState('');
   const [backupError, setBackupError] = useState('');
+  const [backupExportFormat, setBackupExportFormat] = useState<'age-binary' | 'age-armored' | 'legacy-v2'>('age-binary');
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [pendingImportRaw, setPendingImportRaw] = useState('');
+  const [pendingImportBytes, setPendingImportBytes] = useState<Uint8Array | null>(null);
+  const [pendingImportKind, setPendingImportKind] = useState<'age' | 'legacy' | null>(null);
   const [importPreviewData, setImportPreviewData] = useState<{
     jsonStr: string;
     conditionsCount: number;
@@ -237,9 +259,10 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleChangePin = () => {
+  const handleChangePin = (targetMode: VaultSecretMode = 'pin6') => {
     triggerHaptic();
-    setPendingSecurityAction('changePin');
+    setPinTargetSecretMode(targetMode);
+    setPendingSecurityAction(targetMode === 'passphrase' ? 'switchPassphrase' : 'changePin');
     setPinModalMode('unlock');
   };
 
@@ -251,11 +274,20 @@ export const SettingsPage: React.FC = () => {
           ? 'Please set an app lock PIN before enabling biometrics.'
           : '생체인증을 등록하려면 먼저 앱 잠금 PIN을 설정해야 합니다.'
       );
+      setPinTargetSecretMode('pin6');
       setPinModalMode('set');
       return;
     }
     setPendingSecurityAction('toggleBiometric');
     setPinModalMode('unlock');
+  };
+
+  const closeTotpSetupModal = () => {
+    setTotpModalOpen(false);
+    setTotpSecret('');
+    setTotpRecoveryCodes([]);
+    setTotpVerifyCode('');
+    setTotpSetupError('');
   };
 
   const handleToggleTotp = () => {
@@ -271,11 +303,9 @@ export const SettingsPage: React.FC = () => {
       setPinModalMode('unlock');
       return;
     }
-    setTotpSecret(generateTotpSecret());
-    setTotpRecoveryCodes(generateRecoveryCodes(8));
-    setTotpVerifyCode('');
-    setTotpSetupError('');
-    setTotpModalOpen(true);
+    // Require primary credential re-verification before exposing new TOTP seed/recovery codes
+    setPendingSecurityAction('enableTotp');
+    setPinModalMode('unlock');
   };
 
   const confirmEnableTotp = async () => {
@@ -287,10 +317,7 @@ export const SettingsPage: React.FC = () => {
       return;
     }
     await enableTotp(totpSecret, totpRecoveryCodes);
-    setTotpModalOpen(false);
-    setTotpSecret('');
-    setTotpRecoveryCodes([]);
-    setTotpVerifyCode('');
+    closeTotpSetupModal();
     showToast(isEn ? 'Two-Factor Authentication (TOTP 2FA) enabled.' : '2단계 인증(TOTP 2FA)이 활성화되었습니다.');
   };
 
@@ -299,7 +326,10 @@ export const SettingsPage: React.FC = () => {
     setBackupPassphrase('');
     setBackupPassphraseConfirm('');
     setBackupError('');
+    setIsExportingBackup(false);
     setPendingImportRaw('');
+    setPendingImportBytes(null);
+    setPendingImportKind(null);
     setImportPreviewData(null);
   };
 
@@ -312,8 +342,24 @@ export const SettingsPage: React.FC = () => {
   };
 
   const confirmEncryptedExport = async () => {
-    if (backupPassphrase.length < 6) {
-      setBackupError(isEn ? 'Passphrase must be at least 6 characters.' : '백업 암호는 최소 6자 이상이어야 합니다.');
+    if (backupPassphrase.length < 10) {
+      setBackupError(
+        isEn
+          ? 'Backup passphrase must be at least 10 characters for offline brute-force protection.'
+          : '오프라인 암호 해독 방어를 위해 백업 암호는 최소 10자 이상이어야 합니다.'
+      );
+      return;
+    }
+    const backupClasses =
+      Number(/[a-zA-Z]/.test(backupPassphrase)) +
+      Number(/\d/.test(backupPassphrase)) +
+      Number(/[^a-zA-Z0-9\s]/.test(backupPassphrase));
+    if (backupClasses < 2) {
+      setBackupError(
+        isEn
+          ? 'Combine at least 2 of letters, numbers, and symbols for backup security.'
+          : '백업 보안을 위해 영문, 숫자, 특수문자 중 2가지 이상을 조합해 주세요.'
+      );
       return;
     }
     if (backupPassphrase !== backupPassphraseConfirm) {
@@ -321,24 +367,57 @@ export const SettingsPage: React.FC = () => {
       return;
     }
     try {
+      setIsExportingBackup(true);
+      setBackupError('');
       triggerHaptic();
       const { payloadJson, media, settings: currentSettings } = await exportFullBackupBundle();
-      const encryptedContent = await encryptBackupWithPassphrase(payloadJson, backupPassphrase, {
-        format: 'v2',
+      const ymd = toLocalYmd(new Date());
+
+      if (backupExportFormat === 'legacy-v2') {
+        const encryptedContent = await encryptBackupWithPassphrase(payloadJson, backupPassphrase, {
+          format: 'v2',
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          settings: currentSettings,
+          media,
+        });
+        const blob = new Blob([encryptedContent], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `body-signal-encrypted-backup-${ymd}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+        resetBackupModal();
+        showToast(isEn ? 'Legacy v2 encrypted backup downloaded.' : '구버전 v2 암호화 백업이 다운로드되었습니다.');
+        return;
+      }
+
+      const plainVaultJson = buildPlaintextVaultJson(payloadJson, {
         schemaVersion: CURRENT_SCHEMA_VERSION,
         settings: currentSettings,
         media,
       });
-      const blob = new Blob([encryptedContent], { type: 'application/json' });
+      const armored = backupExportFormat === 'age-armored';
+      const ageBytes = await encryptVaultToAge(plainVaultJson, backupPassphrase, { armored });
+      const blob = new Blob([new Uint8Array(ageBytes)], {
+        type: armored ? 'text/plain;charset=utf-8' : 'application/octet-stream',
+      });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `body-signal-encrypted-backup-${toLocalYmd(new Date())}.json`;
+      link.download = armored
+        ? `body-signal-vault-${ymd}.json.age.txt`
+        : `body-signal-vault-${ymd}.json.age`;
       link.click();
       URL.revokeObjectURL(url);
       resetBackupModal();
-      showToast(isEn ? 'AES-256 encrypted backup downloaded.' : 'AES-256 암호화 백업이 다운로드되었습니다.');
+      showToast(
+        isEn
+          ? 'Standard age v1 encrypted vault downloaded (decryptable via `age -d`).'
+          : '표준 age v1 암호화 파일이 다운로드되었습니다 (외부 `age -d` 도구로 독립 복호화 가능).'
+      );
     } catch (err: unknown) {
+      setIsExportingBackup(false);
       setBackupError(getErrorMessage(err, isEn ? 'Failed to create encrypted backup.' : '암호화 백업 생성에 실패했습니다.'));
     }
   };
@@ -393,12 +472,29 @@ export const SettingsPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
+      const arrayBuf = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuf);
+
+      // 1. Standard age-encryption.org/v1 (binary .age or ASCII-armored .age.txt)
+      if (isAgeEncryptedBytes(bytes)) {
+        setPendingImportBytes(bytes);
+        setPendingImportRaw('');
+        setPendingImportKind('age');
+        setBackupPassphrase('');
+        setBackupError('');
+        setBackupModalMode('importDecrypt');
+        return;
+      }
+
+      // 2. Legacy Bignal encrypted JSON or plaintext JSON
+      const text = new TextDecoder('utf-8').decode(bytes);
       const inspection = inspectBackupEnvelope(text);
       const parsed = JSON.parse(text);
 
       if (inspection.isEncrypted) {
         setPendingImportRaw(text);
+        setPendingImportBytes(null);
+        setPendingImportKind('legacy');
         setBackupPassphrase('');
         setBackupError('');
         setBackupModalMode('importDecrypt');
@@ -429,6 +525,7 @@ export const SettingsPage: React.FC = () => {
     } catch (err: unknown) {
       showToast(getErrorMessage(err, isEn ? 'Could not read backup file.' : '백업 파일을 읽을 수 없습니다.'));
     } finally {
+      endExternalPickerGrace();
       e.target.value = '';
     }
   };
@@ -439,8 +536,18 @@ export const SettingsPage: React.FC = () => {
       return;
     }
     try {
-      const inspection = inspectBackupEnvelope(pendingImportRaw);
-      const decryptedJson = await decryptBackupWithPassphrase(pendingImportRaw, backupPassphrase);
+      let decryptedJson: string;
+      let formatLabel: string;
+
+      if (pendingImportKind === 'age' && pendingImportBytes) {
+        decryptedJson = await decryptVaultFromAge(pendingImportBytes, backupPassphrase);
+        formatLabel = 'age-encryption.org/v1';
+      } else {
+        const inspection = inspectBackupEnvelope(pendingImportRaw);
+        decryptedJson = await decryptBackupWithPassphrase(pendingImportRaw, backupPassphrase);
+        formatLabel = inspection.format === 'bignal-encrypted-backup-v2' ? 'legacy-v2' : 'legacy-v1';
+      }
+
       const data = JSON.parse(decryptedJson);
       if (!data || !Array.isArray(data.conditions) || !Array.isArray(data.logs)) {
         throw new Error(isEn ? 'Decrypted backup data is corrupted.' : '복호화된 백업 데이터가 손상되었습니다.');
@@ -456,7 +563,7 @@ export const SettingsPage: React.FC = () => {
             ? Object.keys(data.encryptedMedia).length
             : 0,
         hasSettings: Boolean(data.settings && typeof data.settings === 'object'),
-        formatLabel: inspection.format === 'bignal-encrypted-backup-v2' ? 'v2' : 'v1',
+        formatLabel,
         isEncrypted: true,
       });
       setBackupError('');
@@ -466,17 +573,28 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const confirmRestoreBackup = async () => {
+  const confirmRestoreBackup = () => {
     if (!importPreviewData) return;
-    try {
-      triggerHaptic();
-      await importBackupJson(importPreviewData.jsonStr);
-      await reloadSettings();
-      resetBackupModal();
-      showToast(isEn ? 'Backup restored successfully.' : '백업이 복원되었습니다.');
-    } catch (err: unknown) {
-      setBackupError(getErrorMessage(err, isEn ? 'Failed to restore backup.' : '백업 복원에 실패했습니다.'));
-    }
+    const payloadToRestore = importPreviewData.jsonStr;
+    requestAuthorizedDelete({
+      title: isEn ? 'Authorize Backup Restore' : '백업 복원 본인 확인',
+      description: isEn
+        ? 'Restoring a backup replaces all local health records and presets on this device. Verify your identity to continue.'
+        : '백업을 복원하면 현재 기기의 모든 건강 기록과 프리셋이 교체됩니다. 계속하려면 본인 인증을 완료해 주세요.',
+      onAuthorized: async () => {
+        try {
+          triggerHaptic();
+          await importBackupJson(payloadToRestore);
+          await reloadSettings();
+          resetBackupModal();
+          showToast(isEn ? 'Backup restored successfully.' : '백업이 복원되었습니다.');
+        } catch (err: unknown) {
+          setBackupError(
+            getErrorMessage(err, isEn ? 'Failed to restore backup.' : '백업 복원에 실패했습니다.')
+          );
+        }
+      },
+    });
   };
 
   const handleReset = () => {
@@ -500,57 +618,46 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4 pb-24 text-slate-800 dark:text-slate-100 space-y-4">
-      {/* Header with Multi-Depth Back Navigation */}
-      <header className="flex items-center gap-2">
-        {activeSection !== 'root' && (
-          <button
-            type="button"
-            onClick={() => openSection('root')}
-            aria-label={isEn ? 'Back to settings' : '설정 목록으로'}
-            className="p-1.5 -ml-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-white"
-          >
-            <ArrowLeft size={20} />
-          </button>
-        )}
-        <h1 className="text-xl font-bold">{sectionTitles[activeSection]}</h1>
-      </header>
-
+    <PageShell
+      title={sectionTitles[activeSection]}
+      backTo={activeSection !== 'root' ? () => openSection('root') : undefined}
+      backLabel={isEn ? 'Back to settings' : '설정 목록으로'}
+    >
       {/* DEPTH 1: Hierarchical Category Index */}
       {activeSection === 'root' && (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm divide-y divide-slate-100 dark:divide-slate-800">
+          <SurfaceCard variant="default" padding="none" className="overflow-hidden divide-y divide-slate-200/50 dark:divide-slate-800/70">
             <button
               type="button"
               onClick={() => openSection('general')}
-              className="w-full text-left p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-white/40 dark:hover:bg-slate-800/40 transition-colors"
             >
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="p-2 rounded-xl bg-semantic-accent-soft shrink-0">
                   <Sliders size={18} />
                 </div>
-                <div>
-                  <span className="font-bold text-sm block">{isEn ? 'Display & Usability' : '화면 및 사용성'}</span>
-                  <span className="text-[11px] text-slate-400">
-                    {isEn ? 'Theme · Language · Bottom Tabs · SOS' : '테마 · 언어 · 하단 패널 · 긴급 버튼'}
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-fluid-body block">{isEn ? 'Display & Usability' : '화면 및 사용성'}</span>
+                  <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
+                    {isEn ? 'Theme · Accent · Language · Lock Animation' : '테마 · 강조색 · 언어 · 잠금화면 애니메이션'}
                   </span>
                 </div>
               </div>
-              <ChevronRight size={17} className="text-slate-400" />
+              <ChevronRight size={17} className="text-slate-400 shrink-0" />
             </button>
 
             <button
               type="button"
               onClick={() => openSection('security')}
-              className="w-full text-left p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-white/40 dark:hover:bg-slate-800/40 transition-colors"
             >
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="p-2 rounded-xl bg-semantic-accent-soft shrink-0">
                   <Shield size={18} />
                 </div>
-                <div>
-                  <span className="font-bold text-sm block">{isEn ? 'Security & Lock' : '보안 및 잠금'}</span>
-                  <span className="text-[11px] text-slate-400">
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-fluid-body block">{isEn ? 'Security & Lock' : '보안 및 잠금'}</span>
+                  <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                     {isPinSet
                       ? isEn
                         ? 'PIN Active'
@@ -570,90 +677,88 @@ export const SettingsPage: React.FC = () => {
                   </span>
                 </div>
               </div>
-              <ChevronRight size={17} className="text-slate-400" />
+              <ChevronRight size={17} className="text-slate-400 shrink-0" />
             </button>
 
             <button
               type="button"
               onClick={() => openSection('presets')}
-              className="w-full text-left p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-white/40 dark:hover:bg-slate-800/40 transition-colors"
             >
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="p-2 rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0">
                   <Pill size={18} />
                 </div>
-                <div>
-                  <span className="font-bold text-sm block">{isEn ? 'Medication Presets' : '약물 상용구 관리'}</span>
-                  <span className="text-[11px] text-slate-400">
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-fluid-body block">{isEn ? 'Medication Presets' : '약물 상용구 관리'}</span>
+                  <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                     {isEn
                       ? `${settings.medicationPresets.length} saved presets`
                       : `등록된 약물 ${settings.medicationPresets.length}개`}
                   </span>
                 </div>
               </div>
-              <ChevronRight size={17} className="text-slate-400" />
+              <ChevronRight size={17} className="text-slate-400 shrink-0" />
             </button>
 
             <button
               type="button"
               onClick={() => openSection('data')}
-              className="w-full text-left p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-white/40 dark:hover:bg-slate-800/40 transition-colors"
             >
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="p-2 rounded-xl bg-semantic-accent-soft shrink-0">
                   <Database size={18} />
                 </div>
-                <div>
-                  <span className="font-bold text-sm block">{isEn ? 'Backup & Data' : '백업 및 데이터'}</span>
-                  <span className="text-[11px] text-slate-400">
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-fluid-body block">{isEn ? 'Backup & Data' : '백업 및 데이터'}</span>
+                  <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                     {isEn ? 'AES-256 Encrypted Backup · CSV · Reset' : 'AES-256 암호화 백업 · CSV · 초기화'}
                   </span>
                 </div>
               </div>
-              <ChevronRight size={17} className="text-slate-400" />
+              <ChevronRight size={17} className="text-slate-400 shrink-0" />
             </button>
 
             <button
               type="button"
               onClick={() => openSection('labs')}
-              className="w-full text-left p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-white/40 dark:hover:bg-slate-800/40 transition-colors"
             >
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="p-2 rounded-xl bg-purple-500/15 text-purple-600 dark:text-purple-400 shrink-0">
                   <Bot size={18} />
                 </div>
-                <div>
-                  <span className="font-bold text-sm block">{isEn ? 'Labs (In Development)' : '실험실 (개발 중)'}</span>
-                  <span className="text-[11px] text-slate-400">
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-fluid-body block">{isEn ? 'Labs (In Development)' : '실험실 (개발 중)'}</span>
+                  <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                     {isEn
                       ? 'On-Device LLM (In Dev · Planned for v4.0.0)'
                       : '로컬 LLM 연동 (개발중 · v4.0.0 정식 지원 예정)'}
                   </span>
                 </div>
               </div>
-              <ChevronRight size={17} className="text-slate-400" />
+              <ChevronRight size={17} className="text-slate-400 shrink-0" />
             </button>
-          </div>
+          </SurfaceCard>
         </div>
       )}
 
       {/* DEPTH 2A: General & Navigation Preferences */}
       {activeSection === 'general' && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+        <SurfaceCard variant="default" padding="none" className="overflow-hidden divide-y divide-slate-200/50 dark:divide-slate-800/70 text-fluid-body">
           {/* Language */}
-          <div className="p-3.5 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Globe size={18} className="text-slate-500" />
-              <span className="font-bold text-xs">{t('languageSetting')}</span>
+          <div className="p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Globe size={18} className="text-semantic-accent shrink-0" />
+              <span className="font-bold text-fluid-body">{t('languageSetting')}</span>
             </div>
-            <div className="flex rounded-lg bg-slate-100 dark:bg-slate-800 p-1 text-xs">
+            <div className="ui-segmented flex flex-wrap gap-0.5">
               <button
                 type="button"
                 onClick={() => setLanguage('system')}
-                className={`px-2.5 py-1 rounded-md font-bold ${
-                  settings.language === 'system'
-                    ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-white shadow-sm'
-                    : 'text-slate-400'
+                className={`ui-segmented-btn min-h-[2rem] px-2.5 ${
+                  settings.language === 'system' ? 'ui-segmented-btn-active' : ''
                 }`}
               >
                 {t('languageSystem')}
@@ -661,10 +766,8 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLanguage('ko')}
-                className={`px-2.5 py-1 rounded-md font-bold ${
-                  settings.language === 'ko'
-                    ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-white shadow-sm'
-                    : 'text-slate-400'
+                className={`ui-segmented-btn min-h-[2rem] px-2.5 ${
+                  settings.language === 'ko' ? 'ui-segmented-btn-active' : ''
                 }`}
               >
                 한국어
@@ -672,10 +775,8 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLanguage('en')}
-                className={`px-2.5 py-1 rounded-md font-bold ${
-                  settings.language === 'en'
-                    ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-white shadow-sm'
-                    : 'text-slate-400'
+                className={`ui-segmented-btn min-h-[2rem] px-2.5 ${
+                  settings.language === 'en' ? 'ui-segmented-btn-active' : ''
                 }`}
               >
                 English
@@ -684,21 +785,19 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {/* Theme */}
-          <div className="p-3.5 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Moon size={18} className="text-slate-500" />
-              <span className="font-bold text-xs">{t('themeSetting')}</span>
+          <div className="p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Moon size={18} className="text-semantic-accent shrink-0" />
+              <span className="font-bold text-fluid-body">{t('themeSetting')}</span>
             </div>
-            <div className="flex rounded-lg bg-slate-100 dark:bg-slate-800 p-1 text-xs">
+            <div className="ui-segmented flex flex-wrap gap-0.5">
               {(['light', 'dark', 'system'] as const).map((th) => (
                 <button
                   key={th}
                   type="button"
                   onClick={() => setTheme(th)}
-                  className={`px-2 py-1 rounded-md font-bold ${
-                    settings.theme === th
-                      ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-white shadow-sm'
-                      : 'text-slate-400'
+                  className={`ui-segmented-btn min-h-[2rem] px-2.5 ${
+                    settings.theme === th ? 'ui-segmented-btn-active' : ''
                   }`}
                 >
                   {th === 'light' ? t('themeLight') : th === 'dark' ? t('themeDark') : t('themeSystem')}
@@ -709,15 +808,15 @@ export const SettingsPage: React.FC = () => {
 
           {/* Theme Accent Color (v3.0.0 [10-2]) */}
           <div className="p-3.5 space-y-2.5">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               <Palette size={18} className="text-semantic-accent shrink-0" />
-              <div className="min-w-0">
-                <span className="font-bold text-xs block">{t('themeAccentSetting')}</span>
-                <span className="text-[11px] text-slate-400 block">{t('themeAccentDesc')}</span>
+              <div className="min-w-0 flex-1">
+                <span className="font-bold text-fluid-body block">{t('themeAccentSetting')}</span>
+                <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">{t('themeAccentDesc')}</span>
               </div>
             </div>
             <div
-              className="grid grid-cols-3 gap-2"
+              className="auto-grid-3"
               role="radiogroup"
               aria-label={t('themeAccentSetting')}
             >
@@ -739,26 +838,24 @@ export const SettingsPage: React.FC = () => {
                     role="radio"
                     aria-checked={active}
                     onClick={() => setThemeAccent(opt.id as ThemeAccentId)}
-                    className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-xs font-bold transition-all ${
-                      active
-                        ? 'bg-semantic-accent-soft border-[var(--accent-ring)] shadow-sm'
-                        : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    className={`ui-glass-chip justify-start ${
+                      active ? '!bg-[var(--accent-soft)] !border-[var(--accent-ring)] text-semantic-accent' : ''
                     }`}
                   >
                     <span
                       className="w-3.5 h-3.5 rounded-full shrink-0 ring-2 ring-white/70 dark:ring-slate-900/70"
                       style={{ backgroundColor: opt.swatch }}
                     />
-                    <span className="truncate">{t(opt.labelKey)}</span>
+                    <span className="break-words text-left">{t(opt.labelKey)}</span>
                   </button>
                 );
               })}
             </div>
-            <SurfaceCard variant="elevated" padding="sm" accentBorder className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+            <div className="rounded-xl bg-[var(--inner-bg)] p-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-fluid-meta font-bold text-slate-700 dark:text-slate-200">
                 {t('themeAccentSetting')}
               </span>
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-semantic-accent">
+              <span className="ui-badge bg-semantic-accent">
                 {t(
                   (
                     {
@@ -772,7 +869,106 @@ export const SettingsPage: React.FC = () => {
                   )[settings.themeAccent || 'emerald']
                 )}
               </span>
-            </SurfaceCard>
+            </div>
+          </div>
+
+          {/* Visual Quality & Adaptive Morphism Tier */}
+          <div className="p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <Sliders size={18} className="text-semantic-accent shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-fluid-body block">
+                    {isEn ? 'Visual Quality & Morphism' : '그래픽 품질 · 모피즘'}
+                  </span>
+                  <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
+                    {isEn
+                      ? 'Auto-tunes glass blur & ambient motion for your device GPU'
+                      : '기기 성능에 맞춰 글래스 블러와 배경 광원 부하를 자동 조절합니다'}
+                  </span>
+                </div>
+              </div>
+              <span
+                data-testid="resolved-visual-quality-badge"
+                className="ui-badge bg-semantic-accent-soft shrink-0"
+              >
+                {isEn
+                  ? `Active: ${
+                      resolvedVisualQuality === 'high'
+                        ? 'High'
+                        : resolvedVisualQuality === 'balanced'
+                        ? 'Balanced'
+                        : 'Power Saver'
+                    }`
+                  : `적용: ${
+                      resolvedVisualQuality === 'high'
+                        ? '최고'
+                        : resolvedVisualQuality === 'balanced'
+                        ? '균형'
+                        : '절전'
+                    }`}
+              </span>
+            </div>
+            <div
+              className="ui-segmented auto-grid-4"
+              role="radiogroup"
+              aria-label={isEn ? 'Visual Quality & Morphism' : '그래픽 품질 · 모피즘'}
+            >
+              {(
+                [
+                  { id: 'auto', ko: '자동', en: 'Auto' },
+                  { id: 'high', ko: '최고', en: 'High' },
+                  { id: 'balanced', ko: '균형', en: 'Balanced' },
+                  { id: 'low', ko: '절전', en: 'Low' },
+                ] as const
+              ).map((opt) => {
+                const active = (settings.visualQuality || 'auto') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setVisualQuality(opt.id as VisualQualityPreference)}
+                    className={`ui-segmented-btn min-h-[2rem] ${
+                      active ? 'ui-segmented-btn-active' : ''
+                    }`}
+                  >
+                    {isEn ? opt.en : opt.ko}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Lock Screen Entry Morphism Animation Toggle */}
+          <div className="p-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <span className="font-bold text-fluid-body block">
+                {isEn ? 'Lock Screen Entry Animation' : '잠금화면 진입 애니메이션'}
+              </span>
+              <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
+                {isEn
+                  ? 'Smoothly morph launch icon into the lock screen on startup'
+                  : '앱 실행 시 아이콘이 잠금화면으로 자연스럽게 올라가며 전환됩니다'}
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.lockScreenAnimationEnabled !== false}
+              aria-label={isEn ? 'Toggle lock screen entry animation' : '잠금화면 진입 애니메이션 전환'}
+              onClick={() => setLockScreenAnimation(!(settings.lockScreenAnimationEnabled !== false))}
+              className={`w-11 h-6 rounded-full shrink-0 transition-colors ${
+                settings.lockScreenAnimationEnabled !== false ? 'ui-toggle-on' : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+            >
+              <div
+                className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                  settings.lockScreenAnimationEnabled !== false ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
           </div>
 
           {/* Brand Logo Style (In Development — deferred to v4.0.0) */}
@@ -782,14 +978,14 @@ export const SettingsPage: React.FC = () => {
                 <Sparkles size={18} className="text-slate-400 shrink-0" />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-bold text-xs">
+                    <span className="font-bold text-fluid-body">
                       {isEn ? 'Brand Emblem' : '대표 로고 스타일'}
                     </span>
-                    <span className="rounded-full bg-amber-100 dark:bg-amber-950/70 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                    <span className="ui-badge bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">
                       {isEn ? 'In Dev (v4)' : '개발중 (v4 예정)'}
                     </span>
                   </div>
-                  <span className="text-[10px] text-slate-400 block">
+                  <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                     {isEn
                       ? 'Dynamic emblem & launcher icon switching will be introduced in v4.0.0.'
                       : '앱 아이콘·전역 로고 동적 전환 기능은 v4.0.0에서 정식 지원 예정입니다.'}
@@ -797,7 +993,7 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="auto-grid-2">
               {LOGO_VARIANT_OPTIONS.map((opt) => {
                 const selected = settings.logoVariant === opt.id;
                 return (
@@ -806,14 +1002,14 @@ export const SettingsPage: React.FC = () => {
                     type="button"
                     disabled
                     aria-disabled="true"
-                    className={`flex flex-col items-center rounded-xl border p-2 cursor-not-allowed ${
+                    className={`flex flex-col items-center rounded-xl border p-2.5 cursor-not-allowed ${
                       selected
                         ? 'border-slate-300 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/50'
                         : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40'
                     }`}
                   >
                     <BrandLogo variant={opt.id} size={36} showFrame={true} />
-                    <span className="mt-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    <span className="mt-1.5 text-fluid-meta font-bold text-slate-500 dark:text-slate-400">
                       {isEn ? opt.labelEn : opt.labelKo}
                     </span>
                   </button>
@@ -823,20 +1019,20 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {/* Haptics */}
-          <div className="p-3.5 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Vibrate size={18} className="text-slate-500" />
-              <span className="font-bold text-xs">{t('hapticsSetting')}</span>
+          <div className="p-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Vibrate size={18} className="text-semantic-accent shrink-0" />
+              <span className="font-bold text-fluid-body">{t('hapticsSetting')}</span>
             </div>
             <button
               type="button"
               onClick={() => setHaptics(!settings.hapticsEnabled)}
-              className={`w-11 h-6 rounded-full transition-colors ${
-                settings.hapticsEnabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
+              className={`w-11 h-6 rounded-full shrink-0 transition-colors ${
+                settings.hapticsEnabled ? 'ui-toggle-on' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <div
-                className={`w-4 h-4 rounded-full bg-white transition-transform ${
+                className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${
                   settings.hapticsEnabled ? 'translate-x-6' : 'translate-x-1'
                 }`}
               />
@@ -844,12 +1040,12 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {/* Default Quick Pain Logger & BodyMap Open States */}
-          <div className="p-3.5 flex items-center justify-between">
-            <div className="pr-3">
-              <span className="font-bold text-xs block">
+          <div className="p-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <span className="font-bold text-fluid-body block">
                 {isEn ? "Default open '3-Sec Logger' on Dashboard" : "홈 화면 ‘3초 기록’ 기본 펼침"}
               </span>
-              <span className="text-[10px] text-slate-400">
+              <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                 {isEn
                   ? 'Turn off to start with the quick logger collapsed'
                   : '끄면 홈 진입 시 접힌 상태로 시작합니다'}
@@ -859,23 +1055,23 @@ export const SettingsPage: React.FC = () => {
               type="button"
               onClick={() => setDefaultQuickLoggerOpen(!(settings.defaultQuickLoggerOpen ?? true))}
               className={`w-11 h-6 rounded-full shrink-0 transition-colors ${
-                (settings.defaultQuickLoggerOpen ?? true) ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
+                (settings.defaultQuickLoggerOpen ?? true) ? 'ui-toggle-on' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <div
-                className={`w-4 h-4 rounded-full bg-white transition-transform ${
+                className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${
                   (settings.defaultQuickLoggerOpen ?? true) ? 'translate-x-6' : 'translate-x-1'
                 }`}
               />
             </button>
           </div>
 
-          <div className="p-3.5 flex items-center justify-between">
-            <div className="pr-3">
-              <span className="font-bold text-xs block">
+          <div className="p-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <span className="font-bold text-fluid-body block">
                 {isEn ? "Default open 'BodyMap' in Entry Form" : "상세 기록 ‘인체 바디맵’ 기본 펼침"}
               </span>
-              <span className="text-[10px] text-slate-400">
+              <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                 {isEn
                   ? 'Turn off to only expand the diagram when needed'
                   : '끄면 부위 선택 시 필요할 때만 바디맵을 엽니다'}
@@ -885,11 +1081,11 @@ export const SettingsPage: React.FC = () => {
               type="button"
               onClick={() => setDefaultBodyMapOpen(!(settings.defaultBodyMapOpen ?? true))}
               className={`w-11 h-6 rounded-full shrink-0 transition-colors ${
-                (settings.defaultBodyMapOpen ?? true) ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
+                (settings.defaultBodyMapOpen ?? true) ? 'ui-toggle-on' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <div
-                className={`w-4 h-4 rounded-full bg-white transition-transform ${
+                className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${
                   (settings.defaultBodyMapOpen ?? true) ? 'translate-x-6' : 'translate-x-1'
                 }`}
               />
@@ -897,12 +1093,12 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {/* Optional Bottom Bar Shortcut: Diagnostics */}
-          <div className="p-3.5 flex items-center justify-between">
-            <div className="pr-3">
-              <span className="font-bold text-xs block">
+          <div className="p-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <span className="font-bold text-fluid-body block">
                 {isEn ? 'Show Vault tab on bottom bar' : '하단 패널에 진단·실손 바로가기 추가'}
               </span>
-              <span className="text-[10px] text-slate-400">
+              <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                 {isEn
                   ? 'Turn off to keep a cleaner 3-tab navigation bar'
                   : '끄면 기본 3개 탭(홈·기록·설정)으로 간결하게 유지됩니다'}
@@ -912,11 +1108,11 @@ export const SettingsPage: React.FC = () => {
               type="button"
               onClick={() => setShowDiagnosticsTab(!settings.showDiagnosticsTab)}
               className={`w-11 h-6 rounded-full shrink-0 transition-colors ${
-                settings.showDiagnosticsTab ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
+                settings.showDiagnosticsTab ? 'ui-toggle-on' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <div
-                className={`w-4 h-4 rounded-full bg-white transition-transform ${
+                className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${
                   settings.showDiagnosticsTab ? 'translate-x-6' : 'translate-x-1'
                 }`}
               />
@@ -924,10 +1120,10 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {/* 1초 급성 통증 플로팅 SOS 위젯 설정 */}
-          <div className="p-3.5 flex items-center justify-between">
-            <div className="pr-3">
-              <span className="font-bold text-xs block">{t('quickSosSetting')}</span>
-              <span className="text-[10px] text-slate-400">
+          <div className="p-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <span className="font-bold text-fluid-body block">{t('quickSosSetting')}</span>
+              <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                 {isEn
                   ? 'Show floating emergency log button on every screen'
                   : '모든 화면 우하단에 플로팅 긴급 버튼 표시'}
@@ -938,11 +1134,11 @@ export const SettingsPage: React.FC = () => {
               aria-label="상시 긴급 통증 SOS 위젯 표시 토글"
               onClick={() => setQuickSos(!settings.quickSosEnabled)}
               className={`w-11 h-6 rounded-full shrink-0 transition-colors ${
-                settings.quickSosEnabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
+                settings.quickSosEnabled ? 'ui-toggle-on' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <div
-                className={`w-4 h-4 rounded-full bg-white transition-transform ${
+                className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${
                   settings.quickSosEnabled ? 'translate-x-6' : 'translate-x-1'
                 }`}
               />
@@ -951,17 +1147,17 @@ export const SettingsPage: React.FC = () => {
 
           {/* Daily Reminder (In Development — deferred to v4.0.0) */}
           <div className="p-3.5 space-y-2 opacity-65">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
                 <Bell size={18} className="text-slate-400 shrink-0" />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-bold text-xs">{t('dailyReminder')}</span>
-                    <span className="rounded-full bg-amber-100 dark:bg-amber-950/70 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                    <span className="font-bold text-fluid-body">{t('dailyReminder')}</span>
+                    <span className="ui-badge bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">
                       {isEn ? 'In Dev (v4)' : '개발중 (v4 예정)'}
                     </span>
                   </div>
-                  <p className="text-[10px] text-slate-400">
+                  <p className="text-fluid-meta text-slate-500 dark:text-slate-400">
                     {isEn
                       ? 'Background notification channels will be introduced in v4.0.0.'
                       : '백그라운드 알림·채널 기능은 v4.0.0에서 정식 지원 예정입니다.'}
@@ -978,151 +1174,231 @@ export const SettingsPage: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </SurfaceCard>
       )}
 
       {/* DEPTH 2B: Security & Lock */}
       {activeSection === 'security' && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-          <div className="p-3.5 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Lock size={18} className="text-indigo-500" />
-              <div>
-                <span className="font-bold text-xs block">{t('appLockPin')}</span>
-                <span className="text-[10px] text-slate-400">
-                  {isOsCredentialOnly
-                    ? isEn
-                      ? 'OS Biometrics · 16-Digit Emergency Recovery PIN Active'
-                      : 'OS 생체인증 · 16자리 비상 복구 PIN 활성'
-                    : isEn
-                    ? 'Mandatory AES-256 6-Digit PIN Protection'
-                    : 'AES-256 6자리 필수 데이터 잠금'}
-                </span>
-              </div>
-            </div>
-            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 rounded-full">
-              {isPinSet ? (isEn ? 'Required ON' : '필수 활성') : isEn ? 'Not Set' : '미설정'}
-            </span>
-          </div>
-
-          {isPinSet && (
-            <button
-              type="button"
-              onClick={handleChangePin}
-              className="w-full text-left p-3.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-teal-700 dark:text-teal-400"
-            >
-              <span>{t('changePin')} ({isEn ? '6-digit' : '6자리'})</span>
-              <ChevronRight size={16} />
-            </button>
-          )}
-
-          {isPinSet && isBiometricAvailable && (
-            <div className="p-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Fingerprint size={18} className="text-teal-600" />
-                <div>
-                  <span className="font-bold text-xs block">{t('biometricsSetting')}</span>
-                  <span className="text-[10px] text-slate-400">
+        <div className="space-y-3">
+          <SurfaceCard variant="default" padding="none" className="overflow-hidden divide-y divide-slate-200/50 dark:divide-slate-800/70 text-fluid-body">
+            <div className="p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <Lock size={18} className="text-indigo-500 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-fluid-body block">{t('appLockPin')}</span>
+                  <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                     {isOsCredentialOnly
                       ? isEn
-                        ? 'OS Biometrics · Device Lock Unlock'
-                        : 'OS 생체인증 · 기기 잠금 해제'
+                        ? 'OS Biometrics · 16-Digit Emergency Recovery PIN Active'
+                        : 'OS 생체인증 · 16자리 비상 복구 PIN 활성'
+                      : secretMode === 'passphrase'
+                      ? isEn
+                        ? `AES-256-GCM · Alphanumeric Passphrase (${Math.round(kdfIterations / 1000)}k PBKDF2)`
+                        : `AES-256-GCM · 장문 암호문 보호 (${Math.round(kdfIterations / 1000)}k PBKDF2)`
                       : isEn
-                      ? 'Unlock with biometrics (falls back to 6-digit App PIN)'
-                      : '생체인증으로 앱 잠금 해제 (미사용·실패 시 6자리 앱 PIN)'}
+                      ? `Mandatory AES-256 6-Digit PIN (${Math.round(kdfIterations / 1000)}k PBKDF2)`
+                      : `AES-256 6자리 필수 데이터 잠금 (${Math.round(kdfIterations / 1000)}k PBKDF2)`}
+                  </span>
+                </div>
+              </div>
+              <span className="ui-badge bg-semantic-accent-soft shrink-0">
+                {isPinSet ? (isEn ? 'Required ON' : '필수 활성') : isEn ? 'Not Set' : '미설정'}
+              </span>
+            </div>
+
+            {isPinSet && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleChangePin('pin6')}
+                  className="w-full text-left p-3.5 flex items-center justify-between gap-2 hover:bg-white/40 dark:hover:bg-slate-800/40 text-fluid-body font-bold text-semantic-accent"
+                >
+                  <span>
+                    {secretMode === 'passphrase'
+                      ? isEn
+                        ? 'Switch to 6-Digit PIN'
+                        : '6자리 숫자 PIN으로 변경'
+                      : `${t('changePin')} (${isEn ? '6-digit' : '6자리'})`}
+                  </span>
+                  <ChevronRight size={16} className="shrink-0" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangePin('passphrase')}
+                  className="w-full text-left p-3.5 flex items-center justify-between gap-2 hover:bg-white/40 dark:hover:bg-slate-800/40 text-fluid-body font-bold text-slate-700 dark:text-slate-200"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="block">
+                      {secretMode === 'passphrase'
+                        ? isEn
+                          ? 'Change Vault Passphrase (8–64 chars)'
+                          : '장문 암호문 변경 (8~64자)'
+                        : isEn
+                        ? 'Upgrade to Vault Passphrase (Recommended for Web/PC)'
+                        : '장문 암호문(영문+숫자/기호)으로 강화'}
+                    </span>
+                    <span className="text-fluid-meta font-normal text-slate-500 dark:text-slate-400 block">
+                      {isEn
+                        ? 'Strong offline brute-force resistance across mobile, tablet & laptop'
+                        : '웹·태블릿·노트북 환경에서도 오프라인 해독을 방어합니다'}
+                    </span>
+                  </div>
+                  <ChevronRight size={16} className="shrink-0 text-slate-400" />
+                </button>
+              </>
+            )}
+
+            {isPinSet && !isBiometricAvailable && !isNativeAndroid && (
+              <div className="p-3.5 bg-[var(--inner-bg)] text-fluid-meta text-slate-500 dark:text-slate-400 leading-relaxed">
+                {isEn
+                  ? 'Web Biometric Unlock is disabled on browsers without WebAuthn PRF hardware key derivation so your PIN is never stored beside a plaintext browser key. Native Android APK supports hardware KeyStore biometrics.'
+                  : '웹 브라우저 생체인증은 WebAuthn PRF 하드웨어 키 파생이 지원되지 않는 환경에서 평문 키 유출을 막기 위해 비활성화됩니다. Android APK에서는 하드웨어 KeyStore 생체인증을 지원합니다.'}
+              </div>
+            )}
+
+            {isPinSet && isBiometricAvailable && (
+              <div className="p-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <Fingerprint size={18} className="text-semantic-accent shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <span className="font-bold text-fluid-body block">{t('biometricsSetting')}</span>
+                    <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
+                      {isOsCredentialOnly
+                        ? isEn
+                          ? 'OS Biometrics · Device Lock Unlock'
+                          : 'OS 생체인증 · 기기 잠금 해제'
+                        : isEn
+                        ? 'Unlock with biometrics (falls back to 6-digit App PIN)'
+                        : '생체인증으로 앱 잠금 해제 (미사용·실패 시 6자리 앱 PIN)'}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label={isEn ? 'Toggle biometric unlock' : '생체인증 잠금 해제 전환'}
+                  onClick={handleToggleBiometric}
+                  className={`w-11 h-6 rounded-full shrink-0 transition-colors ${
+                    isBiometricEnabled ? 'ui-toggle-on' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <div
+                    className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                      isBiometricEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
+
+            <div className="p-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <ShieldCheck size={18} className="text-purple-500 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-fluid-body block">
+                    {isEn ? 'Two-Factor Auth (OTP 2FA)' : '2단계 인증 (OTP 2FA)'}
+                  </span>
+                  <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
+                    {isEn
+                      ? 'Supports standard RFC 6238 OTP apps (Aegis, Google Authenticator)'
+                      : 'Google Authenticator, Aegis 등 표준 OTP 지원'}
                   </span>
                 </div>
               </div>
               <button
                 type="button"
-                aria-label={isEn ? 'Toggle biometric unlock' : '생체인증 잠금 해제 전환'}
-                onClick={handleToggleBiometric}
-                className={`w-11 h-6 rounded-full transition-colors ${
-                  isBiometricEnabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
+                aria-label={isEn ? 'Toggle 2FA' : '2단계 인증 토글'}
+                onClick={handleToggleTotp}
+                className={`w-11 h-6 rounded-full shrink-0 transition-colors ${
+                  isTotpEnabled ? 'ui-toggle-on' : 'bg-slate-300 dark:bg-slate-700'
                 }`}
               >
                 <div
-                  className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                    isBiometricEnabled ? 'translate-x-6' : 'translate-x-1'
+                  className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                    isTotpEnabled ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </button>
             </div>
-          )}
 
-          <div className="p-3.5 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <ShieldCheck size={18} className="text-purple-600" />
-              <div>
-                <span className="font-bold text-xs block">
-                  {isEn ? 'Two-Factor Auth (OTP 2FA)' : '2단계 인증 (OTP 2FA)'}
+            <div className="p-3.5 flex flex-wrap items-center justify-between gap-2.5 bg-[var(--inner-bg)]">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <EyeOff size={18} className="text-slate-500 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-fluid-body block">
+                    {isEn ? 'Screenshot & Assistant Context Shield' : '스크린샷 · Gemini 공유 차단'}
+                  </span>
+                  <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
+                    {isNativeAndroid
+                      ? isEn
+                        ? 'FLAG_SECURE & Assist context active on Android APK'
+                        : 'Android APK에서 FLAG_SECURE · Assist 컨텍스트 상시 차단'
+                      : isEn
+                      ? 'Android APK only (Web browsers cannot enforce OS FLAG_SECURE)'
+                      : 'Android APK 전용 (웹 브라우저는 OS 캡처 차단을 지원하지 않음)'}
+                  </span>
+                </div>
+              </div>
+              <span className={`ui-badge shrink-0 ${isNativeAndroid ? 'bg-semantic-accent-soft' : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'}`}>
+                {isNativeAndroid ? 'ON' : isEn ? 'APK ONLY' : 'APK 전용'}
+              </span>
+            </div>
+
+            <div className="p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0 flex-1">
+                <span className="font-bold text-fluid-body block">
+                  {isEn ? 'Vault Cryptography Posture' : '금고 암호화 · 하드웨어 격리 상태'}
                 </span>
-                <span className="text-[10px] text-slate-400">
-                  {isEn
-                    ? 'Supports standard RFC 6238 OTP apps (Aegis, Google Authenticator)'
-                    : 'Google Authenticator, Aegis 등 표준 OTP 지원'}
+                <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
+                  {isNativeAndroid
+                    ? isHardwareBound
+                      ? isEn
+                        ? `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore Hardware Pepper · Zero INTERNET permission`
+                        : `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore 하드웨어 페퍼 · INTERNET 권한 0개`
+                      : isEn
+                      ? `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · Zero INTERNET permission`
+                      : `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · INTERNET 권한 0개`
+                    : isEn
+                    ? `Web PWA · AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k (Use 10+ char passphrase for offline resistance)`
+                    : `Web PWA · AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k (오프라인 방어를 위해 장문 암호문 권장)`}
                 </span>
               </div>
+              <span className={`ui-badge shrink-0 ${isHardwareBound ? 'bg-semantic-accent-soft' : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
+                {isHardwareBound ? (isEn ? 'TEE/StrongBox' : '하드웨어 결합') : isEn ? 'Software KDF' : '소프트웨어 KDF'}
+              </span>
             </div>
-            <button
-              type="button"
-              aria-label={isEn ? 'Toggle 2FA' : '2단계 인증 토글'}
-              onClick={handleToggleTotp}
-              className={`w-11 h-6 rounded-full transition-colors ${
-                isTotpEnabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
-              }`}
-            >
-              <div
-                className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                  isTotpEnabled ? 'translate-x-6' : 'translate-x-1'
-                }`}
-              />
-            </button>
-          </div>
+          </SurfaceCard>
 
-          <div className="p-3.5 flex items-center justify-between bg-slate-50/70 dark:bg-slate-800/30">
-            <div className="flex items-center gap-3">
-              <EyeOff size={18} className="text-slate-500" />
-              <div>
-                <span className="font-bold text-xs block">
-                  {isEn ? 'Screenshot & Assistant Context Shield' : '스크린샷 · Gemini 공유 차단'}
-                </span>
-                <span className="text-[10px] text-slate-400">
-                  {isEn
-                    ? 'FLAG_SECURE & Assist context always blocked'
-                    : 'FLAG_SECURE · Assist 컨텍스트 상시 차단'}
-                </span>
-              </div>
-            </div>
-            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full">
-              ON
+          <SurfaceCard variant="default" padding="sm" className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-fluid-meta font-bold text-slate-600 dark:text-slate-300">
+              {isEn ? 'Local Encryption & Integrity Audit' : '로컬 암호화 · 무결성 상태'}
             </span>
-          </div>
+            <TrustBadge compact />
+          </SurfaceCard>
         </div>
       )}
 
       {/* DEPTH 2C: Medication Presets */}
       {activeSection === 'presets' && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{t('manageMedPresets')}</span>
+        <SurfaceCard variant="default" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-fluid-body font-bold text-slate-700 dark:text-slate-200">{t('manageMedPresets')}</span>
             <button
               type="button"
               onClick={() => setShowAddMed(!showAddMed)}
-              className="text-xs font-bold text-teal-600 flex items-center gap-1"
+              className="ui-btn-secondary min-h-[2rem] py-1 px-2.5 text-semantic-accent"
             >
               <Plus size={14} /> {t('addPresetBtn')}
             </button>
           </div>
 
           {showAddMed && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input
                 type="text"
                 placeholder={isEn ? 'Medication (e.g., Acetaminophen 500mg)' : '약물명 (예: 아세트아미노펜 500mg)'}
                 value={newMedName}
                 onChange={(e) => setNewMedName(e.target.value)}
-                className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-2 text-xs"
+                className="ui-input flex-1 min-w-[10rem]"
               />
               <button
                 type="button"
@@ -1133,7 +1409,7 @@ export const SettingsPage: React.FC = () => {
                     setShowAddMed(false);
                   }
                 }}
-                className="px-3 rounded-xl bg-teal-700 text-white font-bold text-xs"
+                className="ui-btn-primary shrink-0"
               >
                 {t('save')}
               </button>
@@ -1144,121 +1420,150 @@ export const SettingsPage: React.FC = () => {
             {settings.medicationPresets.map((preset) => (
               <span
                 key={preset.id}
-                className="flex items-center gap-1.5 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-900 px-3 py-1 text-xs font-bold text-blue-700 dark:text-blue-300"
+                className="ui-pill bg-semantic-accent-soft text-semantic-accent border-semantic-accent"
               >
-                {formatMedicationPreset(preset, resolvedLanguage)}
+                <span>{formatMedicationPreset(preset, resolvedLanguage)}</span>
                 <button
                   type="button"
                   onClick={() => removeMedicationPreset(preset.id)}
-                  className="text-blue-400 hover:text-rose-500"
+                  className="opacity-70 hover:text-rose-500 hover:opacity-100"
                 >
                   <X size={13} />
                 </button>
               </span>
             ))}
           </div>
-        </div>
+        </SurfaceCard>
       )}
 
       {/* DEPTH 2D: Data & Backups */}
       {activeSection === 'data' && (
         <div className="space-y-3">
           {storageReport?.isLowSpace && (
-            <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3 text-xs text-amber-800 dark:text-amber-300 font-semibold">
+            <SurfaceCard variant="elevated" padding="sm" className="border-amber-300 dark:border-amber-800 text-fluid-meta text-amber-800 dark:text-amber-300 font-semibold">
               {isEn
                 ? '⚠️ Device storage is nearly full. Export an encrypted backup and clear unnecessary photos if needed.'
                 : '⚠️ 기기 저장 공간이 부족합니다. 암호화 백업을 저장하고 불필요한 데이터를 정리해 주세요.'}
-            </div>
+            </SurfaceCard>
           )}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+          <SurfaceCard variant="default" padding="none" className="overflow-hidden divide-y divide-slate-200/50 dark:divide-slate-800/70 text-fluid-body">
           <button
             type="button"
             onClick={handleExportJson}
-            className="w-full text-left p-3.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="w-full text-left p-3.5 flex items-center justify-between gap-2 hover:bg-white/40 dark:hover:bg-slate-800/40 transition-colors"
           >
-            <div className="flex items-center gap-3">
-              <Download size={18} className="text-emerald-600" />
-              <div>
-                <span className="font-bold text-xs block">{t('exportJson')} (AES-256)</span>
-                <span className="text-[10px] text-slate-400">
-                  {isEn ? 'Save passphrase-encrypted backup file' : '암호 설정 후 암호화 파일 저장'}
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <Download size={18} className="text-semantic-accent shrink-0" />
+              <div className="min-w-0 flex-1">
+                <span className="font-bold text-fluid-body block">
+                  {t('exportJson')} (age v1)
+                </span>
+                <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
+                  {isEn
+                    ? 'Standard age-encryption.org/v1 file (decryptable without this app)'
+                    : '외부 표준 age-encryption.org/v1 파일 저장 (앱 없이도 독립 복호화 가능)'}
                 </span>
               </div>
             </div>
-            <ChevronRight size={16} className="text-slate-300" />
+            <ChevronRight size={16} className="text-slate-400 shrink-0" />
           </button>
 
           <button
             type="button"
             onClick={handleExportCsv}
-            className="w-full text-left p-3.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="w-full text-left p-3.5 flex items-center justify-between gap-2 hover:bg-white/40 dark:hover:bg-slate-800/40 transition-colors"
           >
-            <div className="flex items-center gap-3">
-              <FileSpreadsheet size={18} className="text-teal-600" />
-              <div>
-                <span className="font-bold text-xs block">{t('exportCsv')}</span>
-                <span className="text-[10px] text-slate-400">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <FileSpreadsheet size={18} className="text-semantic-accent shrink-0" />
+              <div className="min-w-0 flex-1">
+                <span className="font-bold text-fluid-body block">{t('exportCsv')}</span>
+                <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                   {isEn ? 'Spreadsheet report for medical visits' : '진료 참고용 표 형식 내보내기'}
                 </span>
               </div>
             </div>
-            <ChevronRight size={16} className="text-slate-300" />
+            <ChevronRight size={16} className="text-slate-400 shrink-0" />
           </button>
 
-          <label className="w-full text-left p-3.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
-            <div className="flex items-center gap-3">
-              <Upload size={18} className="text-amber-600" />
-              <div>
-                <span className="font-bold text-xs block">{t('importBackup')}</span>
-                <span className="text-[10px] text-slate-400">
-                  {isEn ? 'Decrypt, preview, then restore' : '복호화 및 미리보기 후 복원'}
+          <label className="w-full text-left p-3.5 flex items-center justify-between gap-2 hover:bg-white/40 dark:hover:bg-slate-800/40 transition-colors cursor-pointer">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <Upload size={18} className="text-amber-600 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <span className="font-bold text-fluid-body block">{t('importBackup')}</span>
+                <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
+                  {isEn
+                    ? 'Supports .age (standard), legacy v2 .json & plaintext'
+                    : '표준 .age 파일, 구버전 v2 .json 및 평문 복원 지원'}
                 </span>
               </div>
             </div>
             <input
               type="file"
-              accept=".json,application/json"
+              accept=".age,.json,.txt,application/octet-stream,application/json,text/plain"
               onClick={() => beginExternalPickerGrace()}
               onChange={handleImportFile}
               className="hidden"
             />
-            <ChevronRight size={16} className="text-slate-300" />
+            <ChevronRight size={16} className="text-slate-400 shrink-0" />
           </label>
 
           <button
             type="button"
             onClick={handleReset}
-            className="w-full text-left p-3.5 flex items-center justify-between hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600"
+            className="w-full text-left p-3.5 flex items-center justify-between gap-2 hover:bg-rose-50/70 dark:hover:bg-rose-950/40 text-rose-600 transition-colors"
           >
-            <div className="flex items-center gap-3">
-              <Trash2 size={18} />
-              <div>
-                <span className="font-bold text-xs block">{t('resetApp')}</span>
-                <span className="text-[10px] text-slate-400">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <Trash2 size={18} className="shrink-0" />
+              <div className="min-w-0 flex-1">
+                <span className="font-bold text-fluid-body block">{t('resetApp')}</span>
+                <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block">
                   {isEn ? 'Permanently delete all local logs, photos & keys' : '기기 내 기록·사진·키 영구 삭제'}
                 </span>
               </div>
             </div>
           </button>
-        </div>
+        </SurfaceCard>
+
+        {/* Independent Standard Verification Guide (Don't Trust Bignal — Verify Externally) */}
+        <SurfaceCard variant="default" className="space-y-2.5 text-xs">
+          <div className="flex items-center gap-2">
+            <ShieldCheck size={16} className="text-semantic-accent shrink-0" />
+            <h3 className="font-extrabold text-slate-800 dark:text-slate-100">
+              {isEn ? 'Independent Verification (Standard Delegation)' : '표준 위임 · 앱 없이 독립 검증 안내'}
+            </h3>
+          </div>
+          <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+            {isEn
+              ? 'Exports delegate 100% of encryption to the audited age-encryption.org/v1 standard (scrypt + ChaCha20-Poly1305). Even if you stop trusting or uninstall this app, you can decrypt your vault independently:'
+              : '내보내기 암호화는 검증된 외부 표준(age-encryption.org/v1: scrypt + ChaCha20-Poly1305)에 100% 위임됩니다. 이 앱을 신뢰하지 않거나 삭제하더라도 외부 공식 age 도구로 직접 복호화·검증할 수 있습니다:'}
+          </p>
+          <pre className="p-2.5 rounded-xl bg-slate-900/90 text-emerald-300 font-mono text-[10px] overflow-x-auto select-all">
+{`age -d body-signal-vault-YYYY-MM-DD.json.age > vault.json`}
+          </pre>
+          <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            {isEn
+              ? 'Android APK builds explicitly strip INTERNET and ACCESS_NETWORK_STATE permissions at manifest merge time (verifiable via `aapt2 dump permissions`).'
+              : 'Android APK 빌드는 매니페스트 단계에서 INTERNET·ACCESS_NETWORK_STATE 권한을 강제 제거해 OS 수준에서 외부 전송을 차단합니다(`aapt2 dump permissions`로 직접 검증 가능).'}
+          </p>
+        </SurfaceCard>
         </div>
       )}
 
       {/* DEPTH 2E: Experimental Labs (Local LLM — disabled / in development until v4.0.0) */}
       {activeSection === 'labs' && (
         <section className="space-y-3">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-4">
+          <SurfaceCard variant="default" className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <h2 className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  <h2 className="text-fluid-body font-bold text-slate-800 dark:text-slate-100">
                     {isEn ? 'Local LLM (Private On-Device AI)' : '로컬 LLM (오프라인 프라이빗 AI)'}
                   </h2>
-                  <span className="rounded-full bg-amber-100 dark:bg-amber-950/70 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                  <span className="ui-badge bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">
                     {isEn ? 'In Dev (v4)' : '개발중 (v4 예정)'}
                   </span>
                 </div>
-                <span className="text-[10px] text-slate-400">
+                <span className="text-fluid-meta text-slate-500 dark:text-slate-400 block mt-0.5">
                   {isEn
                     ? 'On-device AI summary assistant (disabled until v4.0.0 integration)'
                     : '로컬 LLM 임상 보조 연동 · 현재 개발중으로 비활성화됨 (v4.0.0 연동 예정)'}
@@ -1269,14 +1574,14 @@ export const SettingsPage: React.FC = () => {
                 disabled
                 checked={settings.localLlm.enabled}
                 onChange={(e) => updateLocalLlm({ enabled: e.target.checked })}
-                className="h-5 w-5 accent-teal-600 rounded cursor-not-allowed opacity-50"
+                className="h-5 w-5 accent-[var(--accent)] rounded cursor-not-allowed opacity-50 shrink-0"
               />
             </div>
 
             {settings.localLlm.enabled && (
-              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="space-y-3 pt-2 border-t border-semantic-subtle">
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                  <label className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
                     {isEn ? 'Endpoint URL (OpenAI-compatible)' : '엔드포인트 URL (OpenAI 호환)'}
                   </label>
                   <input
@@ -1288,10 +1593,10 @@ export const SettingsPage: React.FC = () => {
                         ? 'built-in://edge-ai or http://localhost:11434/v1'
                         : 'built-in://edge-ai 또는 http://localhost:11434/v1'
                     }
-                    className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+                    className="ui-input font-mono"
                   />
                   {!isOnDeviceLlmEndpoint(settings.localLlm) && (
-                    <div className="mt-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-[11px] text-rose-700 dark:text-rose-200 flex items-start gap-2">
+                    <div className="mt-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-fluid-meta text-rose-700 dark:text-rose-200 flex items-start gap-2">
                       <AlertCircle size={14} className="shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
                       <span>
                         {isEn ? (
@@ -1312,18 +1617,18 @@ export const SettingsPage: React.FC = () => {
                       </span>
                     </div>
                   )}
-                  <div className="flex flex-wrap gap-1 mt-1.5">
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
                     <button
                       type="button"
                       onClick={() => updateLocalLlm({ endpoint: 'built-in://edge-ai', model: 'gemini-nano' })}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300"
+                      className="ui-pill min-h-[1.75rem]"
                     >
                       {t('edgeAiPreset')}
                     </button>
                     <button
                       type="button"
                       onClick={() => updateLocalLlm({ endpoint: 'http://localhost:11434/v1', model: 'llama3.2' })}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-500"
+                      className="ui-pill min-h-[1.75rem]"
                     >
                       {isEn ? 'Ollama Local (11434)' : 'Ollama 로컬 (11434)'}
                     </button>
@@ -1331,7 +1636,7 @@ export const SettingsPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => updateLocalLlm({ endpoint: 'http://10.0.2.2:11434/v1', model: 'llama3.2' })}
-                        className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-500"
+                        className="ui-pill min-h-[1.75rem]"
                       >
                         {isEn ? 'Emulator (DEV)' : '에뮬레이터 (DEV)'}
                       </button>
@@ -1339,7 +1644,7 @@ export const SettingsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => updateLocalLlm({ endpoint: 'http://localhost:1234/v1', model: 'llama3.2' })}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-500"
+                      className="ui-pill min-h-[1.75rem]"
                     >
                       LM Studio (1234)
                     </button>
@@ -1347,25 +1652,23 @@ export const SettingsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                  <label className="block text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
                     {isEn ? 'Model Name' : '모델명 (Model)'}
                   </label>
                   <input
                     type="text"
                     value={settings.localLlm.model}
                     onChange={(e) => updateLocalLlm({ model: e.target.value })}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+                    className="ui-input font-mono"
                   />
-                  <div className="flex flex-wrap gap-1 mt-1.5">
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
                     {['llama3.2', 'phi3', 'mistral', 'gemma2'].map((m) => (
                       <button
                         key={m}
                         type="button"
                         onClick={() => updateLocalLlm({ model: m })}
-                        className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                          settings.localLlm.model === m
-                            ? 'bg-teal-100 dark:bg-teal-900/60 text-teal-700 dark:text-teal-300 font-bold'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                        className={`ui-pill min-h-[1.75rem] ${
+                          settings.localLlm.model === m ? 'ui-pill-active' : ''
                         }`}
                       >
                         {m}
@@ -1378,7 +1681,7 @@ export const SettingsPage: React.FC = () => {
                   type="button"
                   disabled={isTestingLlm}
                   onClick={handleTestLlm}
-                  className="w-full py-2.5 rounded-xl bg-teal-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  className="ui-btn-primary w-full"
                 >
                   {isTestingLlm ? (
                     <>
@@ -1393,7 +1696,7 @@ export const SettingsPage: React.FC = () => {
 
                 {llmTestStatus && (
                   <div
-                    className={`p-2.5 rounded-xl text-xs font-medium ${
+                    className={`p-2.5 rounded-xl text-fluid-meta font-medium ${
                       llmTestStatus.success
                         ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                         : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
@@ -1404,7 +1707,7 @@ export const SettingsPage: React.FC = () => {
                 )}
               </div>
             )}
-          </div>
+          </SurfaceCard>
         </section>
       )}
 
@@ -1418,12 +1721,12 @@ export const SettingsPage: React.FC = () => {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4"
+              className="w-full max-w-sm rounded-2xl surface-card-elevated p-5 space-y-4"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Lock size={18} className="text-teal-600" />
-                  <h3 className="font-bold text-sm">
+                  <Lock size={18} className="text-semantic-accent" />
+                  <h3 className="font-bold text-fluid-section">
                     {backupModalMode === 'export'
                       ? isEn
                         ? 'Export Encrypted Backup'
@@ -1446,14 +1749,37 @@ export const SettingsPage: React.FC = () => {
                 <div className="space-y-3">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {isEn
-                      ? 'Enter a passphrase (at least 6 characters) for AES-256 encryption.'
-                      : 'AES-256 암호화에 사용할 암호(6자 이상)를 입력하세요.'}
+                      ? 'Enter a strong passphrase (10+ chars, mix 2+ of letters/numbers/symbols). Standard `age` v1 files decrypt outside this app via `age -d`.'
+                      : '강력한 암호(10자 이상, 영문·숫자·특수문자 중 2종 이상)를 입력하세요. 표준 age v1 파일은 외부 `age -d`로 직접 복호화할 수 있습니다.'}
                   </p>
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-xl ui-segmented text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setBackupExportFormat('age-binary')}
+                      className={`ui-segmented-btn ${backupExportFormat === 'age-binary' ? 'ui-segmented-btn-active' : ''}`}
+                    >
+                      age 표준
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBackupExportFormat('age-armored')}
+                      className={`ui-segmented-btn ${backupExportFormat === 'age-armored' ? 'ui-segmented-btn-active' : ''}`}
+                    >
+                      age 텍스트
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBackupExportFormat('legacy-v2')}
+                      className={`ui-segmented-btn ${backupExportFormat === 'legacy-v2' ? 'ui-segmented-btn-active' : ''}`}
+                    >
+                      구버전 v2
+                    </button>
+                  </div>
                   <input
                     type="password"
                     value={backupPassphrase}
                     onChange={(e) => setBackupPassphrase(e.target.value)}
-                    placeholder={isEn ? 'Enter passphrase' : '백업 암호 입력'}
+                    placeholder={isEn ? 'Enter passphrase (10+ chars)' : '백업 암호 입력 (10자 이상)'}
                     className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
                   />
                   <input
@@ -1467,17 +1793,25 @@ export const SettingsPage: React.FC = () => {
                   <div className="flex gap-2">
                     <button
                       type="button"
+                      disabled={isExportingBackup}
                       onClick={resetBackupModal}
-                      className="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold"
+                      className="ui-btn-secondary flex-1"
                     >
                       {t('cancel')}
                     </button>
                     <button
                       type="button"
+                      disabled={isExportingBackup}
                       onClick={confirmEncryptedExport}
-                      className="flex-1 py-2.5 rounded-xl bg-teal-700 text-white text-xs font-bold"
+                      className="ui-btn-primary flex-1"
                     >
-                      {isEn ? 'Save Encrypted' : '암호화 저장'}
+                      {isExportingBackup
+                        ? isEn
+                          ? 'Encrypting...'
+                          : '암호화 중...'
+                        : isEn
+                        ? 'Save Encrypted'
+                        : '암호화 저장'}
                     </button>
                   </div>
                 </div>
@@ -1496,7 +1830,7 @@ export const SettingsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleDecryptBackupPreview}
-                    className="w-full py-2.5 rounded-xl bg-teal-700 text-white text-xs font-bold"
+                    className="ui-btn-primary w-full"
                   >
                     {isEn ? 'Decrypt & Preview' : '복호화 및 미리보기'}
                   </button>
@@ -1553,21 +1887,21 @@ export const SettingsPage: React.FC = () => {
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={() => setTotpModalOpen(false)}
+            onClick={closeTotpSetupModal}
             className="fixed inset-0 z-[9998] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto"
+              className="w-full max-w-sm rounded-2xl surface-card-elevated p-5 space-y-4 max-h-[85vh] overflow-y-auto"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <KeyRound size={18} className="text-teal-600" />
-                  <h3 className="font-bold text-sm">
+                  <KeyRound size={18} className="text-semantic-accent" />
+                  <h3 className="font-bold text-fluid-section">
                     {isEn ? 'Set Up 2FA (TOTP)' : '2단계 인증 (OTP 2FA) 설정'}
                   </h3>
                 </div>
-                <button type="button" onClick={() => setTotpModalOpen(false)} className="text-slate-400">
+                <button type="button" onClick={closeTotpSetupModal} className="text-slate-400">
                   <X size={18} />
                 </button>
               </div>
@@ -1583,15 +1917,16 @@ export const SettingsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard?.writeText(buildOtpAuthUri(totpSecret));
-                      showToast(
-                        isEn
-                          ? 'OTP URI copied (clipboard clears in 60s).'
-                          : 'OTP 등록 URI가 복사되었습니다. (60초 후 자동 비움)'
-                      );
-                      setTimeout(() => {
-                        navigator.clipboard?.writeText('').catch(() => {});
-                      }, 60_000);
+                      void copySensitiveText(buildOtpAuthUri(totpSecret), {
+                        ttlMs: 60_000,
+                        label: 'Bignal OTP URI',
+                      }).then(() => {
+                        showToast(
+                          isEn
+                            ? 'OTP URI copied privately (auto-clears in 60s).'
+                            : 'OTP 등록 URI가 보안 복사되었습니다. (60초 후 자동 비움)'
+                        );
+                      });
                     }}
                     className="shrink-0 px-2 py-1 rounded bg-teal-700 text-white text-[10px] font-bold flex items-center gap-1"
                   >
@@ -1608,11 +1943,12 @@ export const SettingsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard?.writeText(totpRecoveryCodes.join('\n'));
-                      showToast(t('totpRecoveryCodesCopied'));
-                      setTimeout(() => {
-                        navigator.clipboard?.writeText('').catch(() => {});
-                      }, 60_000);
+                      void copySensitiveText(totpRecoveryCodes.join('\n'), {
+                        ttlMs: 60_000,
+                        label: 'Bignal Recovery Codes',
+                      }).then(() => {
+                        showToast(t('totpRecoveryCodesCopied'));
+                      });
                     }}
                     className="px-2 py-1 rounded bg-amber-600 text-white text-[10px] font-bold flex items-center gap-1"
                   >
@@ -1655,7 +1991,7 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={confirmEnableTotp}
-                className="w-full py-2.5 rounded-xl bg-teal-700 text-white font-bold text-xs"
+                className="ui-btn-primary w-full"
               >
                 {isEn ? 'Enable 2FA' : '2단계 인증 활성화'}
               </button>
@@ -1664,18 +2000,23 @@ export const SettingsPage: React.FC = () => {
           document.body
         )}
 
-      {/* PIN Setup/Change/Unlock Verification Modal */}
+      {/* PIN / Passphrase Setup/Change/Unlock Verification Modal */}
       {pinModalMode && (
         <PinModal
           isOpen={true}
           mode={pinModalMode}
+          secretMode={pinModalMode === 'unlock' ? secretMode : pinTargetSecretMode}
           expectedLength={pinLengthHint}
           title={
             pinModalMode === 'unlock'
-              ? pendingSecurityAction === 'changePin'
+              ? pendingSecurityAction === 'changePin' || pendingSecurityAction === 'switchPassphrase'
                 ? isEn
-                  ? 'Verify Current PIN'
-                  : '현재 PIN 확인'
+                  ? 'Verify Current Credential'
+                  : '현재 잠금 비밀번호 확인'
+                : pendingSecurityAction === 'enableTotp'
+                ? isEn
+                  ? 'Verify Identity to Enable 2FA'
+                  : '2단계 인증 설정을 위한 본인 확인'
                 : pendingSecurityAction === 'disableTotp'
                 ? isEn
                   ? 'Verify Identity to Disable 2FA'
@@ -1683,18 +2024,30 @@ export const SettingsPage: React.FC = () => {
                 : isEn
                 ? 'Verify Identity for Biometrics'
                 : '생체인증 설정을 위한 본인 확인'
+              : pinTargetSecretMode === 'passphrase'
+              ? isEn
+                ? 'Set Vault Passphrase'
+                : '장문 암호문 설정'
               : undefined
           }
           onSuccess={async (enteredPin) => {
             if (pinModalMode === 'unlock') {
               const res = await unlockApp(enteredPin);
               if (!res.success) {
-                showToast(res.message || (isEn ? 'Incorrect PIN.' : 'PIN이 일치하지 않습니다.'));
+                showToast(res.message || (isEn ? 'Incorrect credential.' : 'PIN/암호가 일치하지 않습니다.'));
                 return;
               }
-              if (pendingSecurityAction === 'changePin') {
+              if (pendingSecurityAction === 'changePin' || pendingSecurityAction === 'switchPassphrase') {
                 setPendingSecurityAction(null);
                 setPinModalMode('change');
+              } else if (pendingSecurityAction === 'enableTotp') {
+                setPendingSecurityAction(null);
+                setPinModalMode(null);
+                setTotpSecret(generateTotpSecret());
+                setTotpRecoveryCodes(generateRecoveryCodes(8));
+                setTotpVerifyCode('');
+                setTotpSetupError('');
+                setTotpModalOpen(true);
               } else if (pendingSecurityAction === 'disableTotp') {
                 setPendingSecurityAction(null);
                 setPinModalMode(null);
@@ -1722,14 +2075,16 @@ export const SettingsPage: React.FC = () => {
               }
               return;
             }
-            const { biometricSynced } = await setupNewPin(enteredPin);
+            const { biometricSynced } = await setupNewPin(enteredPin, {
+              secretMode: pinTargetSecretMode,
+            });
             setPinModalMode(null);
             showToast(
               biometricSynced
                 ? t('pinSetSuccess')
                 : isEn
-                ? 'PIN changed, but biometrics were disabled because re-enrollment was cancelled.'
-                : 'PIN이 변경되었으나 생체인증 재등록이 취소되어 생체인증이 비활성화되었습니다.'
+                ? 'Credential changed, but biometrics were disabled because re-enrollment was cancelled.'
+                : '암호가 변경되었으나 생체인증 재등록이 취소되어 생체인증이 비활성화되었습니다.'
             );
           }}
           onCancel={() => {
@@ -1888,7 +2243,7 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setOsRecoveryPinModal(null)}
-                className="w-full py-2.5 rounded-xl bg-teal-700 text-white font-bold text-xs"
+                className="ui-btn-primary w-full"
               >
                 {isEn ? 'Saved Safely' : '안전하게 기록했습니다'}
               </button>
@@ -1963,7 +2318,7 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowLicenseModal(false)}
-                className="w-full py-2.5 rounded-xl bg-teal-700 text-white font-bold text-xs"
+                className="ui-btn-primary w-full"
               >
                 {isEn ? 'Close' : '닫기'}
               </button>
@@ -1993,15 +2348,15 @@ export const SettingsPage: React.FC = () => {
           </button>
         </div>
         <div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-200/60 dark:bg-slate-800 text-[10px] font-bold text-slate-500">
-            <Shield size={12} className="text-teal-600" />
-            Body Signal Mobile v2.3.0 (Encrypted)
+          <span className="ui-pill min-h-[1.75rem] text-slate-500 dark:text-slate-400">
+            <Shield size={12} className="text-semantic-accent" />
+            Body Signal Mobile v3.0.0 (Encrypted)
           </span>
         </div>
       </div>
 
       {deleteAuthModal}
-    </div>
+    </PageShell>
   );
 };
 

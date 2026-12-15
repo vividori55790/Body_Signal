@@ -32,6 +32,7 @@ import { parseLocalDate, toLocalYmd } from '../utils/dateUtils';
 
 import { UNASSIGNED_CONDITION_ID } from '../types/health';
 import CalendarHeatmap from '../components/CalendarHeatmap';
+import { EmptyState, PageShell, SurfaceCard } from '../components/ui';
 
 export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const navigate = useNavigate();
@@ -136,14 +137,14 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
     const dayDiagnostics = getDiagnosticsForDate(date);
     if (dayLogs.length === 0) {
       return dayDiagnostics.length > 0
-        ? 'bg-teal-50/70 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 font-bold'
-        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300';
+        ? 'bg-[var(--accent-soft)] text-semantic-accent font-bold'
+        : 'bg-white/25 dark:bg-white/[0.03] text-slate-700 dark:text-slate-200 hover:bg-white/45 dark:hover:bg-white/[0.07]';
     }
 
     const maxInt = Math.max(...dayLogs.map((l) => l.intensity));
-    if (maxInt >= 8) return 'bg-rose-100 dark:bg-rose-950/70 border-rose-300 text-rose-700 dark:text-rose-300 font-bold';
-    if (maxInt >= 5) return 'bg-amber-100 dark:bg-amber-950/70 border-amber-300 text-amber-700 dark:text-amber-300 font-bold';
-    return 'bg-emerald-100 dark:bg-emerald-950/70 border-emerald-300 text-emerald-700 dark:text-emerald-300 font-bold';
+    if (maxInt >= 8) return 'bg-rose-500/20 dark:bg-rose-500/25 text-rose-700 dark:text-rose-200 font-bold';
+    if (maxInt >= 5) return 'bg-amber-400/25 dark:bg-amber-500/25 text-amber-800 dark:text-amber-200 font-bold';
+    return 'bg-emerald-400/24 dark:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 font-bold';
   };
 
   const selectedDateLogs = getLogsForDate(selectedDate);
@@ -164,41 +165,38 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
     setAnchorDate(selectedDate);
   };
 
-  return (
-    <div className={embedded ? 'space-y-4' : 'min-h-screen bg-slate-50 dark:bg-slate-950 p-4 pb-28 text-slate-800 dark:text-slate-100 space-y-5'}>
+  const content = (
+    <div className="space-y-4">
       {/* Calendar Navigator & Month/Week Toggle Header */}
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        {!embedded && <h1 className="text-xl font-bold">{t('calendarTitle')}</h1>}
-        <div className="flex items-center gap-1.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-1 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1 surface-card-default rounded-xl p-1">
           <button
             type="button"
             aria-label={isEn ? 'Previous range' : '이전 기간'}
             onClick={() => handleNavigateRange(-1)}
-            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-w-[2.25rem] min-h-[2.25rem] flex items-center justify-center rounded-lg hover:bg-slate-100/80 dark:hover:bg-slate-800/80"
           >
             <ChevronLeft size={18} />
           </button>
-          <span className="font-bold text-xs min-w-[112px] px-1 text-center">
+          <span className="font-bold text-fluid-meta min-w-[6.5rem] px-1.5 text-center">
             {headerLabel}
           </span>
           <button
             type="button"
             aria-label={isEn ? 'Next range' : '다음 기간'}
             onClick={() => handleNavigateRange(1)}
-            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-w-[2.25rem] min-h-[2.25rem] flex items-center justify-center rounded-lg hover:bg-slate-100/80 dark:hover:bg-slate-800/80"
           >
             <ChevronRight size={18} />
           </button>
         </div>
 
-        <div className="flex items-center bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-0.5 text-[11px] font-bold shadow-sm">
+        <div className="ui-segmented flex items-center gap-0.5">
           <button
             type="button"
             onClick={() => handleSwitchViewMode('month')}
-            className={`px-2.5 py-1 rounded-lg transition-colors ${
-              viewMode === 'month'
-                ? 'bg-teal-700 text-white'
-                : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+            className={`ui-segmented-btn min-h-[2rem] px-3 ${
+              viewMode === 'month' ? 'ui-segmented-btn-active' : ''
             }`}
           >
             {isEn ? 'Month' : '월간'}
@@ -206,25 +204,23 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
           <button
             type="button"
             onClick={() => handleSwitchViewMode('week')}
-            className={`px-2.5 py-1 rounded-lg transition-colors ${
-              viewMode === 'week'
-                ? 'bg-teal-700 text-white'
-                : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+            className={`ui-segmented-btn min-h-[2rem] px-3 ${
+              viewMode === 'week' ? 'ui-segmented-btn-active' : ''
             }`}
           >
             {isEn ? 'Week' : '주간'}
           </button>
         </div>
-      </header>
+      </div>
 
       {/* Calendar Grid */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
-        <div className="grid grid-cols-7 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+      <SurfaceCard variant="default" padding="none" className="overflow-hidden">
+        <div className="grid grid-cols-7 border-b border-semantic-subtle bg-[var(--surface-muted)]/60">
           {(isEn ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] : ['일', '월', '화', '수', '목', '금', '토']).map((d, idx) => (
             <div
               key={d}
-              className={`py-2 text-center text-[11px] font-bold uppercase ${
-                idx === 0 ? 'text-rose-500' : idx === 6 ? 'text-blue-500' : 'text-slate-400'
+              className={`py-2 text-center text-fluid-meta font-bold uppercase ${
+                idx === 0 ? 'text-rose-500' : idx === 6 ? 'text-blue-500' : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               {d}
@@ -234,7 +230,7 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
 
         <div className="grid grid-cols-7">
           {startPad.map((_, i) => (
-            <div key={`pad-${i}`} className="aspect-square bg-slate-50/40 dark:bg-slate-900/40" />
+            <div key={`pad-${i}`} className="aspect-square bg-white/10 dark:bg-white/[0.015] border border-white/30 dark:border-white/[0.06]" />
           ))}
 
           {days.map((day) => {
@@ -251,17 +247,17 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                   setSelectedDate(day);
                 }}
                 className={`${
-                  viewMode === 'week' ? 'min-h-[88px] p-1.5' : 'aspect-square p-1'
-                } border border-slate-100 dark:border-slate-800/60 relative cursor-pointer transition-all flex flex-col justify-between ${getDayColor(
+                  viewMode === 'week' ? 'min-h-[5.5rem] p-1.5' : 'min-h-[3rem] aspect-square p-1'
+                } border border-white/35 dark:border-white/[0.07] relative cursor-pointer transition-all flex flex-col justify-between ${getDayColor(
                   day
-                )} ${isSelected ? 'ring-2 ring-emerald-500 z-10 scale-95 shadow-sm rounded-lg' : ''}`}
+                )} ${isSelected ? 'ring-2 ring-[var(--accent)] z-10 scale-[0.97] shadow-sm rounded-lg' : ''}`}
               >
                 <div className="flex items-start justify-between gap-0.5">
                   <span className="text-[11px] font-bold leading-none">{format(day, 'd')}</span>
                   {dayDiagnostics.length > 0 && (
                     <span
                       title={dayDiagnostics.map((d) => d.diagnosisName).join(', ')}
-                      className="inline-flex items-center justify-center rounded-full bg-teal-600 text-white px-1 py-0.5 leading-none"
+                      className="inline-flex items-center justify-center rounded-full bg-semantic-accent px-1 py-0.5 leading-none"
                     >
                       <Stethoscope size={8} />
                     </span>
@@ -271,13 +267,13 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                 {viewMode === 'week' ? (
                   <div className="space-y-1 mt-1">
                     {maxIntensity !== null && (
-                      <div className="text-[10px] font-black leading-tight">
+                      <div className="text-[10px] font-black leading-tight break-words">
                         NRS {maxIntensity}
                         <span className="font-semibold opacity-70 ml-0.5">({dayLogs.length})</span>
                       </div>
                     )}
                     {dayDiagnostics.length > 0 && (
-                      <div className="rounded px-1 py-0.5 bg-teal-700/90 text-white text-[9px] font-bold truncate leading-tight">
+                      <div className="rounded px-1 py-0.5 bg-semantic-accent text-[9px] font-bold line-clamp-2 leading-tight break-words">
                         {dayDiagnostics[0].diagnosisName}
                       </div>
                     )}
@@ -295,15 +291,15 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
             );
           })}
         </div>
-      </div>
+      </SurfaceCard>
 
       {/* Selected Date Details */}
       <div className="space-y-4 animate-in fade-in">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-bold text-sm text-slate-700 dark:text-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-extrabold text-fluid-section text-slate-800 dark:text-slate-100">
             {format(selectedDate, isEn ? 'MMM d, yyyy (EEE)' : 'yyyy년 M월 d일 (EEEE)')}
           </h2>
-          <span className="text-xs font-bold text-slate-400">
+          <span className="ui-badge bg-[var(--surface-muted)] text-slate-600 dark:text-slate-300">
             {isEn
               ? `${selectedDateLogs.length} logs${selectedDateDiagnostics.length ? ` · ${selectedDateDiagnostics.length} dx` : ''}`
               : `증상 ${selectedDateLogs.length}건${selectedDateDiagnostics.length ? ` · 진단 ${selectedDateDiagnostics.length}건` : ''}`}
@@ -313,8 +309,8 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
         {/* Linked Clinic / Diagnosis Records on Selected Day */}
         {selectedDateDiagnostics.length > 0 && (
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-extrabold text-teal-700 dark:text-teal-300">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-fluid-meta font-extrabold text-semantic-accent">
                 <FileCheck2 size={14} />
                 {isEn ? 'Diagnoses & Clinic Visits' : '이 날의 진료 · 진단 기록'}
               </span>
@@ -324,19 +320,22 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                   triggerHaptic();
                   navigate('/history?tab=diagnostics');
                 }}
-                className="text-[11px] font-bold text-teal-600 dark:text-teal-400 flex items-center gap-0.5"
+                className="text-fluid-meta font-bold text-semantic-accent inline-flex items-center gap-0.5 hover:underline"
               >
                 {isEn ? 'Vault' : '진단·실손함'} <ArrowRight size={11} />
               </button>
             </div>
             {selectedDateDiagnostics.map((rec) => (
-              <div
+              <SurfaceCard
                 key={rec.id}
-                className="rounded-2xl border border-teal-200 dark:border-teal-800/80 bg-teal-50/70 dark:bg-teal-950/30 p-3.5 shadow-sm flex items-center justify-between gap-2"
+                variant="elevated"
+                padding="sm"
+                accentBorder
+                className="flex flex-wrap items-center justify-between gap-2"
               >
-                <div className="min-w-0 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-bold text-sm text-teal-950 dark:text-teal-100">
+                    <span className="font-bold text-fluid-body text-slate-900 dark:text-slate-100">
                       {rec.diagnosisName}
                     </span>
                     {rec.conditionId && rec.conditionLabel && (
@@ -346,15 +345,15 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                           triggerHaptic();
                           navigate(`/condition/${rec.conditionId}`);
                         }}
-                        className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 border border-teal-300 dark:border-teal-700"
+                        className="ui-badge bg-semantic-accent-soft border border-semantic-accent"
                       >
                         {rec.conditionLabel}
                       </button>
                     )}
                   </div>
                   {(rec.hospitalName || rec.department) && (
-                    <p className="flex items-center gap-1 text-[11px] text-teal-800/80 dark:text-teal-300/80 font-medium">
-                      <Building2 size={11} />
+                    <p className="flex items-center gap-1 text-fluid-meta text-slate-500 dark:text-slate-400 font-medium">
+                      <Building2 size={11} className="shrink-0" />
                       <span>
                         {rec.hospitalName}
                         {rec.department ? ` (${rec.department})` : ''}
@@ -362,53 +361,53 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                     </p>
                   )}
                   {rec.notes && (
-                    <p className="text-xs text-slate-600 dark:text-slate-300 italic">&ldquo;{rec.notes}&rdquo;</p>
+                    <p className="text-fluid-meta text-slate-600 dark:text-slate-300 italic">&ldquo;{rec.notes}&rdquo;</p>
                   )}
                 </div>
                 {rec.amountKrw !== undefined && (
-                  <span className="shrink-0 text-xs font-extrabold text-teal-800 dark:text-teal-200">
+                  <span className="shrink-0 text-fluid-meta font-extrabold text-semantic-accent tabular-nums">
                     {rec.amountKrw.toLocaleString()}
                     {isEn ? ' KRW' : '원'}
                   </span>
                 )}
-              </div>
+              </SurfaceCard>
             ))}
           </div>
         )}
 
         {/* Daily Journal Card (Debounced) */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm relative space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300">
-              <BookOpen size={14} className="text-emerald-500" />
+        <SurfaceCard variant="default" className="relative space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="flex items-center gap-1.5 text-fluid-meta font-extrabold text-slate-700 dark:text-slate-200">
+              <BookOpen size={14} className="text-semantic-accent" />
               {t('dailyJournal')}
             </span>
-            <span className="text-[10px] text-slate-400">{t('journalSavedNotice')}</span>
+            <span className="text-fluid-meta text-slate-400">{t('journalSavedNotice')}</span>
           </div>
           <textarea
             rows={3}
             value={diaryText}
             onChange={handleDiaryChange}
             placeholder={t('dailyJournalPlaceholder')}
-            className="w-full text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/60 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
+            className="ui-input resize-y"
           />
-        </div>
+        </SurfaceCard>
 
         {/* Symptoms on selected day */}
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {selectedDateLogs.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-center text-xs text-slate-400">
-              {t('noSymptomsForDay')}
-            </div>
+            <EmptyState title={t('noSymptomsForDay')} />
           ) : (
             selectedDateLogs.map((log) => (
-              <div
+              <SurfaceCard
                 key={log.id}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 shadow-sm flex items-center justify-between"
+                variant="default"
+                padding="sm"
+                className="flex items-stretch justify-between gap-3"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-stretch gap-3 min-w-0 flex-1">
                   <div
-                    className={`w-2 h-10 rounded-full ${
+                    className={`w-1.5 self-stretch min-h-[2.5rem] rounded-full shrink-0 ${
                       log.intensity >= 8
                         ? 'bg-rose-500'
                         : log.intensity >= 5
@@ -416,33 +415,36 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                         : 'bg-emerald-500'
                     }`}
                   />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm">{log.conditionLabel}</span>
-                      <span className="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
-                        {log.bodyPart}
-                      </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-bold text-fluid-body">{log.conditionLabel}</span>
+                      {log.bodyPart && (
+                        <span className="ui-badge bg-[var(--surface-muted)] text-slate-500 dark:text-slate-300">
+                          {log.bodyPart}
+                        </span>
+                      )}
                     </div>
-                    <div className="flex items-center gap-2 mt-1 text-xs text-slate-400">
-                      <Clock size={12} />
-                      <span>{format(new Date(log.date), 'a h:mm')}</span>
+                    <div className="flex flex-wrap items-center gap-2 text-fluid-meta text-slate-500 dark:text-slate-400">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock size={12} /> {format(new Date(log.date), 'a h:mm')}
+                      </span>
                       {log.medication && (
-                        <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400 font-bold">
+                        <span className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-bold">
                           <Pill size={11} /> {log.medication}
                         </span>
                       )}
                     </div>
                     {log.notes && (
-                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 italic">
+                      <p className="text-fluid-meta text-slate-500 dark:text-slate-400 italic">
                         "{log.notes}"
                       </p>
                     )}
                   </div>
                 </div>
 
-                <div className="text-right">
+                <div className="text-right shrink-0 flex flex-col justify-center">
                   <span
-                    className={`text-xl font-black ${
+                    className={`text-fluid-metric font-black tabular-nums ${
                       log.intensity >= 8
                         ? 'text-rose-500'
                         : log.intensity >= 5
@@ -454,15 +456,17 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
                   </span>
                   <span className="text-[10px] text-slate-400 block font-bold">NRS</span>
                 </div>
-              </div>
+              </SurfaceCard>
             ))
           )}
         </div>
       </div>
 
       {/* Overall Pain Heatmap (Secondary Overview at Bottom) */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 shadow-sm space-y-2">
-        <h3 className="text-[11px] font-bold text-slate-400 uppercase">{t('overallPainHeatmap')}</h3>
+      <SurfaceCard variant="default" padding="sm" className="space-y-2">
+        <h3 className="text-fluid-meta font-bold text-slate-500 dark:text-slate-400 uppercase">
+          {t('overallPainHeatmap')}
+        </h3>
         <CalendarHeatmap
           logs={logs}
           diagnosticRecords={diagnosticRecords}
@@ -472,9 +476,13 @@ export const CalendarPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
             setSelectedDate(date);
           }}
         />
-      </div>
+      </SurfaceCard>
     </div>
   );
+
+  if (embedded) return content;
+
+  return <PageShell title={t('calendarTitle')}>{content}</PageShell>;
 };
 
 export default CalendarPage;

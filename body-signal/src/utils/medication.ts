@@ -182,6 +182,36 @@ export function deactivateConditionMedications(
   });
 }
 
+/**
+ * Migrates medication condition links from `sourceConditionId` to `targetConditionId`
+ * during a condition merge, deduplicating and syncing `conditionId`/`conditionIds`.
+ */
+export function migrateConditionMedicationLinks(
+  presets: MedicationPreset[],
+  sourceConditionId: string,
+  targetConditionId: string
+): MedicationPreset[] {
+  if (
+    isUnassignedConditionId(sourceConditionId) ||
+    isUnassignedConditionId(targetConditionId) ||
+    sourceConditionId.trim() === targetConditionId.trim()
+  ) {
+    return presets;
+  }
+  const src = sourceConditionId.trim();
+  const dst = targetConditionId.trim();
+  return presets.map((p) => {
+    const linked = getMedicationConditionIds(p);
+    if (!linked.includes(src)) return p;
+    const nextIds = Array.from(new Set(linked.map((id) => (id === src ? dst : id))));
+    return normalizeMedicationConditionLinks({
+      ...p,
+      conditionId: nextIds[0],
+      conditionIds: nextIds,
+    });
+  });
+}
+
 const MEDICATION_KO_TO_EN: Record<string, string> = {
   '아세트아미노펜 500mg': 'Acetaminophen 500mg',
   아세트아미노펜: 'Acetaminophen',

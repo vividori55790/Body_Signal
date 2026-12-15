@@ -6,12 +6,24 @@ import {
   LogoVariant,
   ThemeAccentId,
   LanguagePreference,
+  VisualQualityPreference,
 } from '../types/health';
-import { loadUserSettings, saveUserSettings, DEFAULT_SETTINGS } from '../utils/storage';
+import {
+  loadUserSettings,
+  saveUserSettings,
+  DEFAULT_SETTINGS,
+  scrubPrivateSettingsFromMemory,
+} from '../utils/storage';
+import {
+  collectDeviceCapabilitySignals,
+  resolveVisualQuality,
+  type ResolvedVisualQuality,
+} from '../utils/visualQuality';
 import {
   deactivateConditionMedications,
   deductMedicationStock,
   getMedicationConditionIds,
+  migrateConditionMedicationLinks,
   normalizeMedicationConditionLinks,
   normalizeMedicationNameDosage,
   refillMedicationStock,
@@ -31,13 +43,16 @@ import { cancelDailyReminder, triggerHaptic, setHapticsEnabled } from '../utils/
 interface SettingsContextValue {
   settings: UserSettings;
   resolvedLanguage: LocaleId;
+  resolvedVisualQuality: ResolvedVisualQuality;
   isSettingsLoaded: boolean;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   setLanguage: (lang: LanguagePreference) => Promise<void>;
   setTheme: (theme: 'light' | 'dark' | 'system') => Promise<void>;
   setThemeAccent: (accent: ThemeAccentId) => Promise<void>;
+  setVisualQuality: (quality: VisualQualityPreference) => Promise<void>;
   setLogoVariant: (variant: LogoVariant) => Promise<void>;
   setHaptics: (enabled: boolean) => Promise<void>;
+  setLockScreenAnimation: (enabled: boolean) => Promise<void>;
   setQuickSos: (enabled: boolean) => Promise<void>;
   setShowDiagnosticsTab: (enabled: boolean) => Promise<void>;
   setDefaultQuickLoggerOpen: (enabled: boolean) => Promise<void>;
@@ -61,6 +76,7 @@ interface SettingsContextValue {
     endedAt?: string,
     otherActiveConditionIds?: string[]
   ) => Promise<void>;
+  migrateMedicationCondition: (sourceConditionId: string, targetConditionId: string) => Promise<void>;
   addSymptomPreset: (name: string) => Promise<void>;
   removeSymptomPreset: (name: string) => Promise<void>;
   addFilterPreset: (preset: Omit<FilterPreset, 'id' | 'createdAt'> & { id?: string }) => Promise<FilterPreset>;
@@ -77,6 +93,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [isSettingsLoaded, setIsSettingsLoaded] = useState(false);
   const [systemLocaleTick, setSystemLocaleTick] = useState(0);
+  const [viewportQualityTick, setViewportQualityTick] = useState(0);
   const [localePackVersion, setLocalePackVersion] = useState(0);
 
   const applyTheme = (theme: 'light' | 'dark' | 'system', accent: ThemeAccentId = 'emerald') => {
@@ -109,10 +126,43 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSettings(loaded);
         applyTheme(loaded.theme, loaded.themeAccent);
         setHapticsEnabled(loaded.hapticsEnabled);
+        try {
+          window.localStorage?.setItem(
+            'bignal_ui_lock_anim',
+            loaded.lockScreenAnimationEnabled === false ? '0' : '1'
+          );
+        } catch {
+          // Ignore storage unavailability in restricted WebViews
+        }
       })
       .finally(() => {
         setIsSettingsLoaded(true);
       });
+  }, []);
+
+  // Synchronize sensitive clinical settings (medicationPresets, symptomPresets, filterPresets, localLlm)
+  // with AuthContext lock/unlock transitions so PHI never stays in memory while locked.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleAuthSession = (ev: Event) => {
+      const unlocked = Boolean((ev as CustomEvent<{ unlocked?: boolean }>).detail?.unlocked);
+      if (unlocked) {
+        void loadUserSettings().then((loaded) => {
+          settingsRef.current = loaded;
+          setSettings(loaded);
+          applyTheme(loaded.theme, loaded.themeAccent);
+          setHapticsEnabled(loaded.hapticsEnabled);
+        });
+      } else {
+        const scrubbed = scrubPrivateSettingsFromMemory(settingsRef.current);
+        settingsRef.current = scrubbed;
+        setSettings(scrubbed);
+      }
+    };
+    window.addEventListener('bignal:auth-session-changed', handleAuthSession);
+    return () => {
+      window.removeEventListener('bignal:auth-session-changed', handleAuthSession);
+    };
   }, []);
 
   // Real-time OS language change listener when settings.language === 'system'
@@ -131,6 +181,32 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     void systemLocaleTick;
     return resolveActiveLocale(settings.language);
   }, [settings.language, systemLocaleTick]);
+
+  // Re-evaluate auto visual quality on viewport resize or reduced-motion / transparency changes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const bump = () => setViewportQualityTick((v) => v + 1);
+    const motionMq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const transpMq = window.matchMedia?.('(prefers-reduced-transparency: reduce)');
+    window.addEventListener('resize', bump);
+    motionMq?.addEventListener?.('change', bump);
+    transpMq?.addEventListener?.('change', bump);
+    return () => {
+      window.removeEventListener('resize', bump);
+      motionMq?.removeEventListener?.('change', bump);
+      transpMq?.removeEventListener?.('change', bump);
+    };
+  }, []);
+
+  const resolvedVisualQuality = useMemo<ResolvedVisualQuality>(() => {
+    void viewportQualityTick;
+    return resolveVisualQuality(settings.visualQuality, collectDeviceCapabilitySignals());
+  }, [settings.visualQuality, viewportQualityTick]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.visualQuality = resolvedVisualQuality;
+  }, [resolvedVisualQuality]);
 
   // Lazy-load dynamic locale pack if an external/N-locale pack is selected
   useEffect(() => {
@@ -215,6 +291,10 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     await updateAndSave((prev) => ({ ...prev, themeAccent }));
   };
 
+  const setVisualQuality = async (visualQuality: VisualQualityPreference) => {
+    await updateAndSave((prev) => ({ ...prev, visualQuality }));
+  };
+
   const setLogoVariant = async (logoVariant: LogoVariant) => {
     await updateAndSave((prev) => ({ ...prev, logoVariant }));
   };
@@ -222,6 +302,15 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const setHaptics = async (hapticsEnabled: boolean) => {
     setHapticsEnabled(hapticsEnabled);
     await updateAndSave((prev) => ({ ...prev, hapticsEnabled }));
+  };
+
+  const setLockScreenAnimation = async (lockScreenAnimationEnabled: boolean) => {
+    try {
+      window.localStorage?.setItem('bignal_ui_lock_anim', lockScreenAnimationEnabled ? '1' : '0');
+    } catch {
+      // Ignore storage unavailability
+    }
+    await updateAndSave((prev) => ({ ...prev, lockScreenAnimationEnabled }));
   };
 
   const setQuickSos = async (quickSosEnabled: boolean) => {
@@ -396,6 +485,20 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
+  const migrateMedicationCondition = async (
+    sourceConditionId: string,
+    targetConditionId: string
+  ) => {
+    await updateAndSave((prev) => ({
+      ...prev,
+      medicationPresets: migrateConditionMedicationLinks(
+        prev.medicationPresets,
+        sourceConditionId,
+        targetConditionId
+      ),
+    }));
+  };
+
   const addSymptomPreset = async (name: string) => {
     if (!name.trim()) return;
     await updateAndSave((prev) => ({
@@ -467,13 +570,16 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       value={{
         settings,
         resolvedLanguage,
+        resolvedVisualQuality,
         isSettingsLoaded,
         t,
         setLanguage,
         setTheme,
         setThemeAccent,
+        setVisualQuality,
         setLogoVariant,
         setHaptics,
+        setLockScreenAnimation,
         setQuickSos,
         setShowDiagnosticsTab,
         setDefaultQuickLoggerOpen,
@@ -486,6 +592,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         removeMedicationPreset,
         adjustMedicationStock,
         deactivateMedicationsForCondition,
+        migrateMedicationCondition,
         addSymptomPreset,
         removeSymptomPreset,
         addFilterPreset,

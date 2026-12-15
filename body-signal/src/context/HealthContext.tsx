@@ -8,7 +8,6 @@ import {
   HealthDataPayload,
   HealthDataPayloadSchema,
   ClinicalBriefing,
-  InputSource,
   RevisionReason,
   UserSettings,
   UserSettingsSchema,
@@ -44,12 +43,13 @@ import {
   createEntryCommand,
   deleteDiagnosticRecordCommand,
   deleteLogCommand,
+  mergeConditionCommand,
   saveDiaryEntryCommand,
   updateConditionCommand,
   updateDiagnosticRecordCommand,
   updateLogCommand,
 } from '../domain/commands';
-import { HealthDomainState } from '../domain/commandTypes';
+import { HealthDomainState, SaveEntryCommandInput } from '../domain/commandTypes';
 import { getActiveDiagnostics, getActiveLogsSorted } from '../domain/helpers';
 import { useAuth } from './AuthContext';
 import { useOptionalToast } from './ToastContext';
@@ -61,39 +61,7 @@ interface HealthContextValue {
   diaryEntries: DiaryEntry[];
   diagnosticRecords: DiagnosticRecord[];
   isLoading: boolean;
-  saveEntry: (payload: {
-    isNewCondition: boolean;
-    isUnassigned?: boolean;
-    skipPainLog?: boolean;
-    inputSource?: InputSource;
-    conditionData: { id?: string; label?: string; bodyPart?: string; onsetDate?: string };
-    logData: {
-      date: string;
-      intensity: number;
-      medication?: string;
-      medicationIds?: string[];
-      medTakenAt?: string;
-      notes?: string;
-      bodyPartOverride?: string;
-      painQuality?: string[];
-      radiation?: string;
-      painTiming?: 'morning' | 'afternoon' | 'evening' | 'night' | 'constant' | 'intermittent';
-      triggers?: string[];
-      reliefFactors?: string[];
-      redFlags?: string[];
-      postMedIntensity?: number;
-    };
-    diagnosticData?: {
-      diagnosisDate: string;
-      diagnosisName: string;
-      hospitalName?: string;
-      department?: string;
-      amountKrw?: number;
-      notes?: string;
-      photoIds?: string[];
-      claimDeadlineYears?: number;
-    };
-  }) => Promise<boolean>;
+  saveEntry: (payload: SaveEntryCommandInput) => Promise<boolean>;
   assignLogsToCondition: (
     logIds: string[],
     target: {
@@ -103,6 +71,7 @@ interface HealthContextValue {
   ) => Promise<string | null>;
   updateCondition: (id: string, updates: Partial<Condition>) => Promise<boolean>;
   archiveCondition: (id: string, isArchived: boolean) => Promise<boolean>;
+  mergeCondition: (sourceConditionId: string, targetConditionId: string) => Promise<boolean>;
   updateLog: (id: string, updates: Partial<PainLog>, reason?: RevisionReason) => Promise<boolean>;
   deleteLog: (id: string) => Promise<boolean>;
   verifyLogIntegrity: (log: PainLog) => Promise<boolean>;
@@ -250,39 +219,7 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  const saveEntry = async (payload: {
-    isNewCondition: boolean;
-    isUnassigned?: boolean;
-    skipPainLog?: boolean;
-    inputSource?: InputSource;
-    conditionData: { id?: string; label?: string; bodyPart?: string; onsetDate?: string };
-    logData: {
-      date: string;
-      intensity: number;
-      medication?: string;
-      medicationIds?: string[];
-      medTakenAt?: string;
-      notes?: string;
-      bodyPartOverride?: string;
-      painQuality?: string[];
-      radiation?: string;
-      painTiming?: 'morning' | 'afternoon' | 'evening' | 'night' | 'constant' | 'intermittent';
-      triggers?: string[];
-      reliefFactors?: string[];
-      redFlags?: string[];
-      postMedIntensity?: number;
-    };
-    diagnosticData?: {
-      diagnosisDate: string;
-      diagnosisName: string;
-      hospitalName?: string;
-      department?: string;
-      amountKrw?: number;
-      notes?: string;
-      photoIds?: string[];
-      claimDeadlineYears?: number;
-    };
-  }): Promise<boolean> => {
+  const saveEntry = async (payload: SaveEntryCommandInput): Promise<boolean> => {
     const result = await createEntryCommand(getDomainState(), payload);
     if (!result.ok) {
       toast?.showToast(result.message, { variant: 'error' });
@@ -341,6 +278,29 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const archiveCondition = async (id: string, isArchived: boolean): Promise<boolean> => {
     const result = archiveConditionCommand(getDomainState(), { id, isArchived });
+    if (!result.ok) {
+      toast?.showToast(result.message, { variant: 'error' });
+      return false;
+    }
+    const { nextState } = result.data;
+    await persist(
+      nextState.conditions,
+      nextState.logs,
+      nextState.diaryEntries,
+      nextState.diagnosticRecords
+    );
+    commitDomainState(nextState);
+    return true;
+  };
+
+  const mergeCondition = async (
+    sourceConditionId: string,
+    targetConditionId: string
+  ): Promise<boolean> => {
+    const result = await mergeConditionCommand(getDomainState(), {
+      sourceConditionId,
+      targetConditionId,
+    });
     if (!result.ok) {
       toast?.showToast(result.message, { variant: 'error' });
       return false;
@@ -896,7 +856,13 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (raw.settings && typeof raw.settings === 'object') {
           const parsedSettings = UserSettingsSchema.safeParse(raw.settings);
           if (parsedSettings.success) {
-            await saveUserSettings(parsedSettings.data);
+            await saveUserSettings({
+              ...parsedSettings.data,
+              // Keep experimental LLM disabled on v3 restore and preserve local disclaimer consent
+              localLlm: { ...parsedSettings.data.localLlm, enabled: false },
+              disclaimerAcceptedAt:
+                rollbackSettings?.disclaimerAcceptedAt || parsedSettings.data.disclaimerAcceptedAt,
+            });
           }
         }
         await persist(
@@ -967,6 +933,7 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         assignLogsToCondition,
         updateCondition,
         archiveCondition,
+        mergeCondition,
         updateLog,
         deleteLog,
         verifyLogIntegrity: verifyRecordSignature,

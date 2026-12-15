@@ -25,6 +25,28 @@ export interface SecureAuthPlugin {
   getOrCreateDeviceMasterKeyHex(options?: {
     migrateHexKey?: string;
   }): Promise<{ hexKey: string }>;
+  getOrCreateVaultPepperHex(): Promise<{
+    hexPepper: string;
+    hardwareBacked?: boolean;
+    strongBox?: boolean;
+  }>;
+  checkPinLockout(): Promise<{
+    isLocked: boolean;
+    remainingMs: number;
+    failedAttempts: number;
+    consecutiveLockouts: number;
+  }>;
+  recordPinFailure(): Promise<{
+    isLocked: boolean;
+    lockoutMs: number;
+    remainingAttempts: number;
+  }>;
+  resetPinLockout(): Promise<{ success: boolean }>;
+  copySensitiveToClipboard(options: {
+    text: string;
+    ttlMs?: number;
+    label?: string;
+  }): Promise<{ success: boolean; sensitiveMarked: boolean }>;
   clearAllHardwareSecrets(): Promise<{ success: boolean }>;
   checkDeviceIntegrity(): Promise<{
     secure: boolean;

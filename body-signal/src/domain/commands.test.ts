@@ -7,6 +7,7 @@ import {
   createEntryCommand,
   deleteDiagnosticRecordCommand,
   deleteLogCommand,
+  mergeConditionCommand,
   saveDiaryEntryCommand,
   updateDiagnosticRecordCommand,
   updateLogCommand,
@@ -291,5 +292,69 @@ describe('Headless Domain Commands (src/domain/commands.ts)', () => {
     expect(diaryDeleted.ok).toBe(true);
     if (!diaryDeleted.ok) return;
     expect(diaryDeleted.data.nextState.diaryEntries).toHaveLength(0);
+  });
+
+  it('merges source condition into target condition while preserving SHA-256 audit chain and migrating meds/diagnostics', async () => {
+    const clock = makeDeterministicClock('2026-12-10T09:00:00.000Z');
+    const baseState: HealthDomainState = {
+      conditions: [
+        { id: 'c-src', label: 'Unspecified Back Ache', bodyPart: '허리', onsetDate: '2026-12-01', isArchived: false },
+        { id: 'c-dst', label: 'Lumbar Disc', bodyPart: '허리', onsetDate: '2026-12-01', isArchived: false },
+      ],
+      logs: [],
+      diaryEntries: [
+        { date: '2026-12-09', text: 'Morning stiffness', updatedAt: '2026-12-09T09:00:00.000Z', conditionId: 'c-src' },
+      ],
+      diagnosticRecords: [],
+      medicationPresets: [
+        { id: 'm-1', name: 'NSAID', conditionId: 'c-src', conditionIds: ['c-src'], isActive: true },
+      ],
+    };
+
+    const withEntry = await createEntryCommand(
+      baseState,
+      {
+        isNewCondition: false,
+        conditionData: { id: 'c-src' },
+        logData: { date: '2026-12-10T08:00:00.000Z', intensity: 6 },
+        diagnosticData: { diagnosisDate: '2026-12-10', diagnosisName: 'X-Ray' },
+      },
+      clock
+    );
+    expect(withEntry.ok).toBe(true);
+    if (!withEntry.ok) return;
+
+    // Self-merge must fail
+    const selfMerge = await mergeConditionCommand(
+      withEntry.data.nextState,
+      { sourceConditionId: 'c-src', targetConditionId: 'c-src' },
+      clock
+    );
+    expect(selfMerge.ok).toBe(false);
+    if (!selfMerge.ok) expect(selfMerge.code).toBe('VALIDATION_FAILED');
+
+    clock.setIso('2026-12-10T12:00:00.000Z');
+    const merged = await mergeConditionCommand(
+      withEntry.data.nextState,
+      { sourceConditionId: 'c-src', targetConditionId: 'c-dst' },
+      clock
+    );
+    expect(merged.ok).toBe(true);
+    if (!merged.ok) return;
+
+    expect(merged.data.movedLogCount).toBe(1);
+    expect(merged.data.movedDiagnosticCount).toBe(1);
+    expect(merged.data.movedDiaryCount).toBe(1);
+    expect(merged.data.migratedMedicationCount).toBe(1);
+    expect(merged.data.sourceCondition.isArchived).toBe(true);
+    expect(merged.data.sourceCondition.mergedIntoConditionId).toBe('c-dst');
+    expect(merged.data.nextState.logs[0].conditionId).toBe('c-dst');
+    expect(merged.data.nextState.logs[0].revisions?.[0].reason).toBe('reassign_condition');
+    expect(merged.data.nextState.diagnosticRecords[0].conditionId).toBe('c-dst');
+    expect(merged.data.nextState.medicationPresets?.[0].conditionId).toBe('c-dst');
+
+    const audit = await verifyAuditChain(merged.data.nextState.logs);
+    expect(audit.valid).toBe(true);
+    expect(await verifyDiagnosticSignature(merged.data.nextState.diagnosticRecords[0])).toBe(true);
   });
 });

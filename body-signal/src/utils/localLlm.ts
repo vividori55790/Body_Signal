@@ -82,6 +82,7 @@ export function sanitizePromptText(text: string, maxLength: number): string {
       return code === 0x09 || code === 0x0a || (code >= 0x20 && code !== 0x7f);
     })
     .join('')
+    .replace(/<\/?clinical_record_data\s*>/gi, '[redacted-tag]')
     .trim();
   return cleaned.length > maxLength ? cleaned.slice(0, maxLength) : cleaned;
 }
@@ -529,7 +530,7 @@ export async function streamChatCompletions(
   }, 4000);
 
   if (signal) {
-    signal.addEventListener('abort', () => timeoutController.abort());
+    signal.addEventListener('abort', () => timeoutController.abort(), { once: true });
   }
 
   try {

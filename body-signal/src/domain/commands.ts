@@ -19,6 +19,7 @@ import {
   deactivateConditionMedications,
   deductMedicationStock,
   isMedicationLowStock,
+  migrateConditionMedicationLinks,
 } from '../utils/medication';
 import {
   AddDiagnosticCommandData,
@@ -33,6 +34,8 @@ import {
   DeleteLogCommandData,
   DeleteLogCommandInput,
   HealthDomainState,
+  MergeConditionCommandData,
+  MergeConditionCommandInput,
   SaveDiaryEntryCommandData,
   SaveDiaryEntryCommandInput,
   SaveEntryCommandData,
@@ -97,6 +100,8 @@ export async function createEntryCommand(
       bodyPartIds: resolveBodyPartIds(bodyPartText),
       onsetDate: normalizeLocalYmd(input.conditionData.onsetDate, now),
       isArchived: false,
+      domain: input.conditionData.domain ?? 'physical',
+      trackingMode: input.conditionData.trackingMode ?? 'pain',
     };
     nextConditions = [...state.conditions, createdCondition];
   }
@@ -170,6 +175,9 @@ export async function createEntryCommand(
       reliefFactorCodes: resolvePqrstCodes('reliefFactors', reliefFactors),
       redFlags,
       redFlagCodes: resolvePqrstCodes('redFlags', redFlags),
+      symptomCategory: input.logData.symptomCategory,
+      severityScore: input.logData.severityScore,
+      followUpSymptomCodes: input.logData.followUpSymptomCodes || [],
       postMedIntensity: input.logData.postMedIntensity,
       prevSignature,
       signedAt: nowIso,
@@ -207,6 +215,7 @@ export async function createEntryCommand(
     const newDiag: DiagnosticRecord = {
       id: getClockUuid(clock),
       conditionId: input.isUnassigned ? undefined : conditionId,
+      recordType: input.diagnosticData?.recordType ?? 'diagnosis',
       diagnosisDate: normalizeLocalYmd(input.diagnosticData?.diagnosisDate, now),
       diagnosisName: diagName,
       hospitalName: input.diagnosticData?.hospitalName?.trim() || '',
@@ -214,6 +223,7 @@ export async function createEntryCommand(
       departmentId: resolveDiagnosticDepartmentId(diagDeptText, linkedCondition?.bodyPartIds),
       amountKrw: input.diagnosticData?.amountKrw,
       notes: input.diagnosticData?.notes?.trim() || '',
+      consultNotes: input.diagnosticData?.consultNotes?.trim() || undefined,
       photoIds: input.diagnosticData?.photoIds || [],
       claimStatus: 'pending',
       claimDeadlineYears: input.diagnosticData?.claimDeadlineYears || 3,
@@ -425,6 +435,149 @@ export function archiveConditionCommand(
       },
     },
     clock
+  );
+}
+
+/**
+ * Pure headless command: merges a source condition into a target condition,
+ * migrating active PainLogs, DiagnosticRecords, DiaryEntries, and optional MedicationPresets
+ * while preserving append-only revisions, SHA-256 signatures, and `mergedIntoConditionId`.
+ */
+export async function mergeConditionCommand(
+  state: HealthDomainState,
+  input: MergeConditionCommandInput,
+  clock?: CommandClock
+): Promise<CommandResult<MergeConditionCommandData>> {
+  const srcId = input.sourceConditionId.trim();
+  const dstId = input.targetConditionId.trim();
+  if (!srcId || !dstId || srcId === dstId) {
+    return errCommand(
+      'VALIDATION_FAILED',
+      'Distinct sourceConditionId and targetConditionId are required to merge conditions.'
+    );
+  }
+
+  const source = state.conditions.find((c) => c.id === srcId);
+  const target = state.conditions.find((c) => c.id === dstId);
+  if (!source || !target) {
+    return errCommand('NOT_FOUND', 'Source or target condition was not found.');
+  }
+  if (target.mergedIntoConditionId) {
+    return errCommand(
+      'INVALID_STATE',
+      'Cannot merge into a condition that has already been merged into another condition.'
+    );
+  }
+
+  const now = getClockNow(clock);
+  const nowIso = now.toISOString();
+  const resolvedDate = source.resolvedAt || toLocalYmd(now);
+
+  let movedLogCount = 0;
+  const affectedIds: string[] = [srcId, dstId];
+
+  const nextLogs = await Promise.all(
+    state.logs.map(async (log) => {
+      if (log.conditionId !== srcId || log.deletedAt) return log;
+      movedLogCount += 1;
+      affectedIds.push(log.id);
+      const revision: PainLogRevision = {
+        editedAt: nowIso,
+        reason: 'reassign_condition',
+        previous: buildPainLogSnapshot(log),
+      };
+      const updated: PainLog = {
+        ...log,
+        conditionId: dstId,
+        signedAt: nowIso,
+        revisions: [...(log.revisions || []), revision],
+      };
+      updated.signature = await computeRecordSignature(updated, updated.prevSignature || '');
+      return updated;
+    })
+  );
+
+  let movedDiagnosticCount = 0;
+  const nextDiagnostics = await Promise.all(
+    state.diagnosticRecords.map(async (diag) => {
+      if (diag.conditionId !== srcId || diag.deletedAt) return diag;
+      movedDiagnosticCount += 1;
+      affectedIds.push(diag.id);
+      const revision: DiagnosticRevision = {
+        editedAt: nowIso,
+        reason: 'reassign_condition',
+        previous: buildDiagnosticSnapshot(diag),
+      };
+      const updated: DiagnosticRecord = {
+        ...diag,
+        conditionId: dstId,
+        updatedAt: nowIso,
+        signedAt: nowIso,
+        prevSignature: diag.prevSignature || '',
+        revisions: [...(diag.revisions || []), revision],
+      };
+      updated.signature = await computeDiagnosticSignature(updated, updated.prevSignature || '');
+      return updated;
+    })
+  );
+
+  let movedDiaryCount = 0;
+  const nextDiary = state.diaryEntries.map((entry) => {
+    const hasPrimary = entry.conditionId === srcId;
+    const hasList = Boolean(entry.conditionIds?.includes(srcId));
+    if (!hasPrimary && !hasList) return entry;
+    movedDiaryCount += 1;
+    const nextIds = entry.conditionIds
+      ? Array.from(new Set(entry.conditionIds.map((cid) => (cid === srcId ? dstId : cid))))
+      : undefined;
+    return {
+      ...entry,
+      ...(hasPrimary ? { conditionId: dstId } : {}),
+      ...(nextIds ? { conditionIds: nextIds } : {}),
+      updatedAt: nowIso,
+    };
+  });
+
+  const mergedSource: Condition = {
+    ...source,
+    isArchived: true,
+    resolvedAt: resolvedDate,
+    mergedIntoConditionId: dstId,
+  };
+  const nextConditions = state.conditions.map((c) => (c.id === srcId ? mergedSource : c));
+
+  let nextMedicationPresets = state.medicationPresets;
+  let migratedMedicationCount = 0;
+  if (state.medicationPresets) {
+    const migrated = migrateConditionMedicationLinks(state.medicationPresets, srcId, dstId);
+    migrated.forEach((m, idx) => {
+      if (m !== state.medicationPresets![idx]) {
+        migratedMedicationCount += 1;
+        affectedIds.push(m.id);
+      }
+    });
+    nextMedicationPresets = migrated;
+  }
+
+  const nextState: HealthDomainState = {
+    conditions: nextConditions,
+    logs: nextLogs,
+    diaryEntries: nextDiary,
+    diagnosticRecords: nextDiagnostics,
+    ...(nextMedicationPresets !== undefined ? { medicationPresets: nextMedicationPresets } : {}),
+  };
+
+  return okCommand(
+    {
+      nextState,
+      sourceCondition: mergedSource,
+      targetCondition: target,
+      movedLogCount,
+      movedDiagnosticCount,
+      movedDiaryCount,
+      migratedMedicationCount,
+    },
+    { affectedIds }
   );
 }
 

@@ -1,11 +1,14 @@
 import {
   Condition,
+  ConditionDomain,
   DiagnosticRecord,
+  DiagnosticRecordType,
   DiaryEntry,
   InputSource,
   MedicationPreset,
   PainLog,
   RevisionReason,
+  TrackingMode,
 } from '../types/health';
 
 /**
@@ -56,6 +59,8 @@ export interface SaveEntryCommandInput {
     label?: string;
     bodyPart?: string;
     onsetDate?: string;
+    domain?: ConditionDomain;
+    trackingMode?: TrackingMode;
   };
   logData: {
     date: string;
@@ -71,15 +76,20 @@ export interface SaveEntryCommandInput {
     triggers?: string[];
     reliefFactors?: string[];
     redFlags?: string[];
+    symptomCategory?: string;
+    severityScore?: number;
+    followUpSymptomCodes?: string[];
     postMedIntensity?: number;
   };
   diagnosticData?: {
+    recordType?: DiagnosticRecordType;
     diagnosisDate: string;
     diagnosisName: string;
     hospitalName?: string;
     department?: string;
     amountKrw?: number;
     notes?: string;
+    consultNotes?: string;
     photoIds?: string[];
     claimDeadlineYears?: number;
   };
@@ -128,6 +138,21 @@ export interface ArchiveConditionCommandInput {
   id: string;
   isArchived: boolean;
   endedAt?: string;
+}
+
+export interface MergeConditionCommandInput {
+  sourceConditionId: string;
+  targetConditionId: string;
+}
+
+export interface MergeConditionCommandData {
+  nextState: HealthDomainState;
+  sourceCondition: Condition;
+  targetCondition: Condition;
+  movedLogCount: number;
+  movedDiagnosticCount: number;
+  movedDiaryCount: number;
+  migratedMedicationCount: number;
 }
 
 export interface UpdateLogCommandInput {

@@ -9,6 +9,7 @@ import DiagnosticsPage from './pages/DiagnosticsPage';
 import ConditionDetailPage from './pages/ConditionDetail';
 import BrandSplash from './components/BrandSplash';
 import LockScreen from './components/LockScreen';
+import AmbientBackdrop from './components/AmbientBackdrop';
 import { PinModal } from './components/PinModal';
 import DisclaimerModal from './components/DisclaimerModal';
 import { Fingerprint, ShieldCheck } from 'lucide-react';
@@ -22,7 +23,19 @@ import { AcutePainProvider } from './context/AcutePainContext';
 import DeepLinkHandler from './components/DeepLinkHandler';
 import { BackButtonHandler, LockedBackButtonHandler } from './components/BackButtonHandler';
 
-const SPLASH_DURATION_MS = 1050;
+const UNLOCKED_SPLASH_MS = 720;
+
+function readInitialLockAnimationPreference(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return false;
+    }
+    return window.localStorage?.getItem('bignal_ui_lock_anim') !== '0';
+  } catch {
+    return true;
+  }
+}
 
 const AppContent: React.FC = () => {
   const {
@@ -38,17 +51,37 @@ const AppContent: React.FC = () => {
   } = useAuth();
   const { settings, resolvedLanguage, isSettingsLoaded, acceptDisclaimer, t } = useSettings();
   const isEn = resolvedLanguage === 'en';
-  const [showIntroLogo, setShowIntroLogo] = useState(true);
+  const [lockAnimEnabledOnBoot] = useState<boolean>(() => readInitialLockAnimationPreference());
+  const [showIntroLogo, setShowIntroLogo] = useState<boolean>(false);
   const [pendingOnboardingPin, setPendingOnboardingPin] = useState<string | null>(null);
   const [biometricPromptError, setBiometricPromptError] = useState('');
   const [isEnablingBiometric, setIsEnablingBiometric] = useState(false);
 
+  const effectiveLockAnimation =
+    (isSettingsLoaded ? settings.lockScreenAnimationEnabled !== false : lockAnimEnabledOnBoot) &&
+    !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+  // Wipe transient onboarding plaintext PIN immediately whenever app locks or backgrounds
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    if (!isUnlocked && pendingOnboardingPin) {
+      setPendingOnboardingPin(null);
+    }
+  }, [isUnlocked, pendingOnboardingPin]);
+
+  useEffect(() => {
+    if (!showIntroLogo || !isAuthReady) return;
+    // When locked, hand off immediately to LockScreen so ONE single emblem performs the continuous morph.
+    if (!isUnlocked || !effectiveLockAnimation) {
       setShowIntroLogo(false);
-    }, SPLASH_DURATION_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
+      return;
+    }
+    const doneTimer = window.setTimeout(() => {
+      setShowIntroLogo(false);
+    }, UNLOCKED_SPLASH_MS);
+    return () => {
+      window.clearTimeout(doneTimer);
+    };
+  }, [showIntroLogo, isAuthReady, isUnlocked, effectiveLockAnimation]);
 
   if (!isAuthReady) {
     return (
@@ -63,21 +96,25 @@ const AppContent: React.FC = () => {
     return (
       <>
         <LockedBackButtonHandler />
-        <main className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
-          <div className="w-full max-w-sm rounded-3xl border border-rose-500/40 bg-slate-900 p-6 text-center space-y-4 shadow-2xl">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-rose-500/15 text-rose-400 text-2xl font-black">
+        <main
+          data-theme-scope="dark"
+          className="relative min-h-screen lock-ambient-shell text-white flex items-center justify-center p-6 overflow-hidden"
+        >
+          <AmbientBackdrop variant="lock" />
+          <div className="relative z-10 w-full max-w-sm rounded-3xl lock-emblem-glass border border-rose-500/40 p-6 text-center space-y-4">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300 text-2xl font-black">
               !
             </div>
-            <h1 className="text-lg font-bold text-rose-300">
+            <h1 className="text-fluid-title font-bold text-rose-300">
               {isEn ? 'Security Integrity Check Failed' : '보안 환경 검증 실패'}
             </h1>
-            <p className="text-xs leading-relaxed text-slate-300">
+            <p className="text-fluid-meta leading-relaxed text-slate-200">
               {deviceIntegrityReason ||
                 (isEn
                   ? 'Rooted, hooked, or tampered environment detected. App launch is blocked.'
                   : '루팅 또는 변조된 환경이 감지되어 앱 실행이 차단되었습니다.')}
             </p>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-fluid-meta text-slate-400">
               {isEn
                 ? 'To protect sensitive medical records, Body Signal only runs on unmodified, non-rooted devices.'
                 : '민감한 의료 기록 보호를 위해 순정(비루팅) 환경에서만 실행할 수 있습니다.'}
@@ -101,7 +138,7 @@ const AppContent: React.FC = () => {
     return (
       <>
         <LockedBackButtonHandler />
-        <LockScreen />
+        <LockScreen introSplash={effectiveLockAnimation} />
       </>
     );
   }
@@ -153,25 +190,29 @@ const AppContent: React.FC = () => {
     return (
       <>
         <LockedBackButtonHandler />
-        <main className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6 select-none">
-          <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-5">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-500/15 text-teal-400">
+        <main
+          data-theme-scope="dark"
+          className="relative min-h-screen lock-ambient-shell text-white flex items-center justify-center p-6 select-none overflow-hidden"
+        >
+          <AmbientBackdrop variant="lock" />
+          <div className="relative z-10 w-full max-w-sm rounded-3xl lock-emblem-glass p-6 space-y-5">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-semantic-accent">
               <Fingerprint size={30} />
             </div>
             <div className="text-center space-y-2">
-              <h1 className="text-lg font-extrabold tracking-tight text-white">
+              <h1 className="text-fluid-title font-extrabold tracking-tight text-white">
                 {t('onboardingBiometricTitle')}
               </h1>
-              <p className="text-xs leading-relaxed text-slate-300">
+              <p className="text-fluid-meta leading-relaxed text-slate-300">
                 {t('onboardingBiometricDesc')}
               </p>
             </div>
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 flex items-center gap-2.5 text-[11px] font-semibold text-emerald-300">
+            <div className="rounded-xl bg-[var(--accent-soft)] p-3 flex items-center gap-2.5 text-fluid-meta font-semibold text-semantic-accent">
               <ShieldCheck size={16} className="shrink-0" />
               <span>{t('onboardingBiometricPinNote')}</span>
             </div>
             {biometricPromptError && (
-              <p className="text-xs font-bold text-rose-400 text-center">{biometricPromptError}</p>
+              <p className="text-fluid-meta font-bold text-rose-400 text-center">{biometricPromptError}</p>
             )}
             <div className="space-y-2.5 pt-1">
               <button
@@ -191,7 +232,7 @@ const AppContent: React.FC = () => {
                     setIsEnablingBiometric(false);
                   }
                 }}
-                className="w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-500 text-white font-bold text-sm shadow-lg shadow-teal-600/25 disabled:opacity-50"
+                className="ui-btn-primary w-full min-h-[3rem] rounded-2xl text-sm disabled:opacity-50"
               >
                 {t('onboardingEnableBiometricBtn')}
               </button>
@@ -199,7 +240,7 @@ const AppContent: React.FC = () => {
                 type="button"
                 disabled={isEnablingBiometric}
                 onClick={() => setPendingOnboardingPin(null)}
-                className="w-full py-3 rounded-2xl border border-slate-700 bg-slate-800/70 hover:bg-slate-800 text-slate-200 font-bold text-xs disabled:opacity-50"
+                className="ui-btn-secondary w-full min-h-[2.75rem] rounded-2xl text-xs disabled:opacity-50"
               >
                 {t('onboardingPinOnlyBtn')}
               </button>

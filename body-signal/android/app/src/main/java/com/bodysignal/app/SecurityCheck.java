@@ -83,6 +83,7 @@ public final class SecurityCheck {
         boolean hooked = hasHookingMaps();
         boolean debugger = Debug.isDebuggerConnected()
             || Debug.waitingForDebugger()
+            || hasNonZeroTracerPid()
             || isTamperedDebuggableRelease(context);
 
         boolean isKo = Locale.getDefault().getLanguage().startsWith("ko");
@@ -155,20 +156,43 @@ public final class SecurityCheck {
     }
 
     private static boolean canExecuteWhichSu() {
-        Process process = null;
-        try {
-            process = Runtime.getRuntime().exec(new String[] { "/system/xbin/which", "su" });
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                String line = reader.readLine();
-                return line != null && !line.trim().isEmpty();
-            }
-        } catch (Exception ignored) {
-            return false;
-        } finally {
-            if (process != null) {
-                process.destroy();
+        String[] whichCandidates = new String[] { "/system/bin/which", "/system/xbin/which" };
+        for (String whichBin : whichCandidates) {
+            Process process = null;
+            try {
+                process = Runtime.getRuntime().exec(new String[] { whichBin, "su" });
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                    String line = reader.readLine();
+                    if (line != null && !line.trim().isEmpty()) {
+                        return true;
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (process != null) {
+                    process.destroy();
+                }
             }
         }
+        return false;
+    }
+
+    private static boolean hasNonZeroTracerPid() {
+        File status = new File("/proc/self/status");
+        if (!status.exists() || !status.canRead()) {
+            return false;
+        }
+        try (BufferedReader reader = new BufferedReader(new FileReader(status))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("TracerPid:")) {
+                    String val = line.substring("TracerPid:".length()).trim();
+                    return !"0".equals(val) && !val.isEmpty();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     private static boolean hasHookingMaps() {

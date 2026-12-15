@@ -1,11 +1,19 @@
 /**
  * Biometric / Passkey Authentication Engine
- * Standards-compliant WebAuthn (PublicKeyCredential) with platform authenticator
- * Supports biometric PIN wrapping/unwrapping using AES-GCM 256 device key.
+ * - Native Android: Hardware-backed AndroidKeyStore + BiometricPrompt.CryptoObject (per-use auth).
+ * - Web/PWA: Requires WebAuthn PRF extension (unstored authenticator-derived wrapping key).
+ *   Never wraps a PIN with a plaintext IndexedDB device key and never mirrors metadata to localStorage.
  */
 import { openDB } from 'idb';
 import { getOrCreateDeviceMasterKey } from './storage';
-import { encryptWithDeviceKey, decryptWithDeviceKey, EncryptedPackage } from './crypto';
+import {
+  encryptWithDeviceKey,
+  decryptWithDeviceKey,
+  encryptWithKey,
+  decryptWithKey,
+  generateSaltHex,
+  EncryptedPackage,
+} from './crypto';
 import { verifyAppPin } from './pin';
 import SecureAuth, { isNativeAndroidSecureAuth } from './secureAuthBridge';
 import { getErrorMessage } from './errors';
@@ -14,18 +22,28 @@ export interface BiometricMeta {
   enabled: boolean;
   credentialId?: string; // Base64 credential id
   wrappedPin?: EncryptedPackage;
+  prfSaltHex?: string;
   authenticatorType: 'native-keystore' | 'webauthn' | 'mock';
   enrolledAt: string;
 }
 
 const DB_NAME = 'bignal_mobile_db';
 const DB_VERSION = 3;
+const WEB_BIO_AAD = 'bignal:v2|app_state|biometric_meta_prf';
 
 let memoryMeta: BiometricMeta | null = null;
 let mockModeOverride: boolean | null = null;
 
 export function setBiometricMockMode(enabled: boolean | null): void {
   mockModeOverride = enabled;
+}
+
+function purgeLegacyLocalStorageBiometricMeta(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('bs-biometric-meta-v1');
+    }
+  } catch {}
 }
 
 // Convert Buffer to Base64 and vice-versa
@@ -47,10 +65,57 @@ function base64ToBuffer(base64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+function hexToUint8(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function deriveAesKeyFromPrfOutput(prfOutput: ArrayBuffer, saltHex: string): Promise<CryptoKey> {
+  const saltBytes = hexToUint8(saltHex);
+  try {
+    const hkdfKey = await crypto.subtle.importKey('raw', prfOutput, 'HKDF', false, ['deriveKey']);
+    return await crypto.subtle.deriveKey(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt: saltBytes as BufferSource,
+        info: new TextEncoder().encode('bignal-webauthn-prf-pin-wrap-v3'),
+      },
+      hkdfKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  } finally {
+    saltBytes.fill(0);
+  }
+}
+
+async function isWebAuthnPrfSupported(): Promise<boolean> {
+  if (typeof window === 'undefined' || !window.PublicKeyCredential) return false;
+  try {
+    const pkc = window.PublicKeyCredential as typeof PublicKeyCredential & {
+      getClientCapabilities?: () => Promise<Record<string, boolean>>;
+    };
+    if (typeof pkc.getClientCapabilities === 'function') {
+      const caps = await pkc.getClientCapabilities();
+      return Boolean(caps?.['extension:prf']);
+    }
+  } catch {
+    // Capability probing unsupported
+  }
+  return false;
+}
+
 /**
- * Storage helpers with multi-tier fallback (IndexedDB -> localStorage -> in-memory)
+ * Storage helpers (IndexedDB + in-memory only; never mirrors secrets to localStorage)
  */
 export async function getBiometricMeta(): Promise<BiometricMeta | null> {
+  purgeLegacyLocalStorageBiometricMeta();
+
   if (mockModeOverride === null && isNativeAndroidSecureAuth()) {
     try {
       const res = await SecureAuth.isBiometricEnrolled();
@@ -73,32 +138,29 @@ export async function getBiometricMeta(): Promise<BiometricMeta | null> {
     if (typeof indexedDB !== 'undefined') {
       const db = await openDB(DB_NAME, DB_VERSION);
       if (db.objectStoreNames.contains('app_state')) {
-        const val = await db.get('app_state', 'biometric_meta');
+        const val = (await db.get('app_state', 'biometric_meta')) as BiometricMeta | undefined;
         if (val) {
+          // Reject insecure legacy Web biometric entries that wrapped PIN with plaintext deviceKey (no prfSaltHex)
+          if (mockModeOverride !== true && val.authenticatorType === 'webauthn' && !val.prfSaltHex) {
+            await db.delete('app_state', 'biometric_meta').catch(() => {});
+            memoryMeta = null;
+            return null;
+          }
           memoryMeta = val;
           return val;
         }
       }
     }
   } catch {
-    // Fall back to localStorage / memory
+    // Fall back to memory
   }
-
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem('bs-biometric-meta-v1');
-      if (raw) {
-        memoryMeta = JSON.parse(raw);
-        return memoryMeta;
-      }
-    }
-  } catch {}
 
   return memoryMeta;
 }
 
 export async function saveBiometricMeta(meta: BiometricMeta | null): Promise<void> {
   memoryMeta = meta;
+  purgeLegacyLocalStorageBiometricMeta();
 
   try {
     if (typeof indexedDB !== 'undefined') {
@@ -112,20 +174,12 @@ export async function saveBiometricMeta(meta: BiometricMeta | null): Promise<voi
       }
     }
   } catch {}
-
-  try {
-    if (typeof localStorage !== 'undefined') {
-      if (meta === null) {
-        localStorage.removeItem('bs-biometric-meta-v1');
-      } else {
-        localStorage.setItem('bs-biometric-meta-v1', JSON.stringify(meta));
-      }
-    }
-  } catch {}
 }
 
 /**
- * Checks if biometric / platform passkey authentication is available on device
+ * Checks if cryptographically-bound biometric authentication is available on device.
+ * On Web/PWA, requires BOTH platform authenticator AND WebAuthn PRF support so PINs are never
+ * wrapped with an unauthenticated IndexedDB device key.
  */
 export async function checkBiometricAvailability(options?: {
   allowDeviceCredential?: boolean;
@@ -154,7 +208,10 @@ export async function checkBiometricAvailability(options?: {
       window.PublicKeyCredential &&
       typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function'
     ) {
-      return await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+      const hasPlatformAuth =
+        await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+      if (!hasPlatformAuth) return false;
+      return await isWebAuthnPrfSupported();
     }
   } catch (err) {
     console.warn('Biometric availability check failed:', err);
@@ -163,7 +220,9 @@ export async function checkBiometricAvailability(options?: {
 }
 
 /**
- * Enrolls biometrics with user's validated PIN
+ * Enrolls biometrics with user's validated PIN.
+ * - Android: seals PIN in hardware-backed AndroidKeyStore via BiometricPrompt.CryptoObject.
+ * - Web/PWA: derives an unstored AES-256-GCM wrapping key via WebAuthn PRF extension (fails closed if unsupported).
  */
 export async function enrollBiometrics(
   pin: string,
@@ -197,10 +256,14 @@ export async function enrollBiometrics(
 
     let credentialId: string | undefined = undefined;
     let authType: 'webauthn' | 'mock' = 'webauthn';
+    let wrappedPin: EncryptedPackage;
+    let prfSaltHex: string | undefined = undefined;
 
-    // 2. Enforce real WebAuthn platform verification unless explicitly running in test mock mode
+    // 2. Enforce real WebAuthn PRF platform verification unless explicitly running in test mock mode
     if (mockModeOverride === true) {
       authType = 'mock';
+      const deviceKey = await getOrCreateDeviceMasterKey();
+      wrappedPin = await encryptWithDeviceKey(pin, deviceKey, WEB_BIO_AAD);
     } else {
       if (
         typeof window === 'undefined' ||
@@ -214,6 +277,8 @@ export async function enrollBiometrics(
         const challenge = crypto.getRandomValues(new Uint8Array(32));
         const userId = crypto.getRandomValues(new Uint8Array(16));
         const rpId = window.location.hostname || undefined;
+        prfSaltHex = generateSaltHex();
+        const prfEvalInput = hexToUint8(prfSaltHex);
 
         const credential = (await navigator.credentials.create({
           publicKey: {
@@ -235,6 +300,9 @@ export async function enrollBiometrics(
               authenticatorAttachment: 'platform',
               userVerification: 'required',
             },
+            extensions: {
+              prf: { eval: { first: prfEvalInput } },
+            } as AuthenticationExtensionsClientInputs,
             timeout: 60000,
           },
         })) as PublicKeyCredential | null;
@@ -242,6 +310,41 @@ export async function enrollBiometrics(
         if (!credential) {
           return false;
         }
+
+        const extResults = credential.getClientExtensionResults?.() as
+          | { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } }
+          | undefined;
+        let prfFirst = extResults?.prf?.results?.first;
+
+        // Some authenticators only return PRF results on get(), not create()
+        if (!prfFirst && extResults?.prf?.enabled) {
+          const evalChallenge = crypto.getRandomValues(new Uint8Array(32));
+          const assertion = (await navigator.credentials.get({
+            publicKey: {
+              challenge: evalChallenge,
+              allowCredentials: [{ id: credential.rawId, type: 'public-key' }],
+              userVerification: 'required',
+              extensions: {
+                prf: { eval: { first: prfEvalInput } },
+              } as AuthenticationExtensionsClientInputs,
+              timeout: 60000,
+            },
+          })) as PublicKeyCredential | null;
+          const getExt = assertion?.getClientExtensionResults?.() as
+            | { prf?: { results?: { first?: ArrayBuffer } } }
+            | undefined;
+          prfFirst = getExt?.prf?.results?.first;
+        }
+
+        prfEvalInput.fill(0);
+        if (!prfFirst || prfFirst.byteLength < 16) {
+          // Fail-closed: never fall back to storing wrappedPin encrypted under plaintext deviceKey
+          console.warn('WebAuthn PRF output unavailable; refusing insecure device-key PIN wrap.');
+          return false;
+        }
+
+        const prfKey = await deriveAesKeyFromPrfOutput(prfFirst, prfSaltHex);
+        wrappedPin = await encryptWithKey(pin, prfKey, 'pin', WEB_BIO_AAD);
         credentialId = bufferToBase64(credential.rawId);
         authType = 'webauthn';
       } catch (authErr: unknown) {
@@ -254,15 +357,12 @@ export async function enrollBiometrics(
       }
     }
 
-    // 3. Encrypt PIN using persistent device master key
-    const deviceKey = await getOrCreateDeviceMasterKey();
-    const wrappedPin = await encryptWithDeviceKey(pin, deviceKey);
-
-    // 4. Save metadata
+    // 3. Save metadata (no unencrypted key stored anywhere for WebAuthn PRF)
     await saveBiometricMeta({
       enabled: true,
       credentialId,
       wrappedPin,
+      ...(prfSaltHex ? { prfSaltHex } : {}),
       authenticatorType: authType,
       enrolledAt: new Date().toISOString(),
     });
@@ -289,13 +389,15 @@ export async function updateBiometricPinToken(newPin: string): Promise<boolean> 
   const meta = await getBiometricMeta();
   if (!meta || !meta.enabled) return true;
 
-  const deviceKey = await getOrCreateDeviceMasterKey();
-  const wrappedPin = await encryptWithDeviceKey(newPin, deviceKey);
-  await saveBiometricMeta({
-    ...meta,
-    wrappedPin,
-  });
-  return true;
+  if (mockModeOverride === true) {
+    const deviceKey = await getOrCreateDeviceMasterKey();
+    const wrappedPin = await encryptWithDeviceKey(newPin, deviceKey, WEB_BIO_AAD);
+    await saveBiometricMeta({ ...meta, wrappedPin });
+    return true;
+  }
+
+  // On Web PRF, re-enroll with user verification so PRF key is freshly derived
+  return await enrollBiometrics(newPin);
 }
 
 /**
@@ -311,7 +413,7 @@ export async function disableBiometrics(): Promise<void> {
 }
 
 /**
- * Prompts user for biometric verification and unwraps active session PIN
+ * Prompts user for biometric verification and unwraps active session PIN.
  * Resolves { success: false } smoothly without throwing on cancel or failure.
  */
 export async function authenticateWithBiometrics(options?: {
@@ -353,22 +455,26 @@ export async function authenticateWithBiometrics(options?: {
       return { success: false };
     }
 
-    // 1. Require WebAuthn platform assertion unless explicitly running in test mock mode
+    let pin: string;
+
+    // 1. Require WebAuthn platform assertion + PRF unwrap unless explicitly running in test mock mode
     if (mockModeOverride !== true) {
       if (
         meta.authenticatorType !== 'webauthn' ||
         !meta.credentialId ||
+        !meta.prfSaltHex ||
         typeof window === 'undefined' ||
         !navigator.credentials
       ) {
         return { success: false };
       }
 
+      const prfEvalInput = hexToUint8(meta.prfSaltHex);
       try {
         const challenge = crypto.getRandomValues(new Uint8Array(32));
         const credentialIdBuffer = base64ToBuffer(meta.credentialId);
 
-        const assertion = await navigator.credentials.get({
+        const assertion = (await navigator.credentials.get({
           publicKey: {
             challenge,
             allowCredentials: [
@@ -378,28 +484,42 @@ export async function authenticateWithBiometrics(options?: {
               },
             ],
             userVerification: 'required',
+            extensions: {
+              prf: { eval: { first: prfEvalInput } },
+            } as AuthenticationExtensionsClientInputs,
             timeout: 60000,
           },
-        });
+        })) as PublicKeyCredential | null;
 
         if (!assertion) {
           return { success: false };
         }
+
+        const extResults = assertion.getClientExtensionResults?.() as
+          | { prf?: { results?: { first?: ArrayBuffer } } }
+          | undefined;
+        const prfFirst = extResults?.prf?.results?.first;
+        if (!prfFirst || prfFirst.byteLength < 16) {
+          return { success: false };
+        }
+
+        const prfKey = await deriveAesKeyFromPrfOutput(prfFirst, meta.prfSaltHex);
+        pin = await decryptWithKey(meta.wrappedPin, prfKey, WEB_BIO_AAD);
       } catch (promptErr: unknown) {
-        // User cancelled prompt or fingerprint mismatch
         console.info(
           'Biometric prompt cancelled or failed:',
           promptErr instanceof Error ? promptErr.name : getErrorMessage(promptErr, 'Cancelled')
         );
         return { success: false };
+      } finally {
+        prfEvalInput.fill(0);
       }
+    } else {
+      const deviceKey = await getOrCreateDeviceMasterKey();
+      pin = await decryptWithDeviceKey(meta.wrappedPin, deviceKey, WEB_BIO_AAD);
     }
 
-    // 2. Unwrap PIN using persistent device master key
-    const deviceKey = await getOrCreateDeviceMasterKey();
-    const pin = await decryptWithDeviceKey(meta.wrappedPin, deviceKey);
-
-    // 3. Verify PIN validity
+    // 2. Verify PIN validity
     const pinResult = await verifyAppPin(pin);
     if (!pinResult.success) {
       return { success: false };

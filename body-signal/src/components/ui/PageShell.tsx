@@ -53,50 +53,55 @@ export const PageShell: React.FC<PageShellProps> = ({
   };
 
   const hasHeader = Boolean(header || title || backTo || headerActions);
+  const hasStickyTop = hasHeader || Boolean(subHeader);
 
   return (
     <div className="min-h-full w-full flex flex-col">
-      {hasHeader && (
-        <header className="sticky top-0 z-30 surface-card-glass border-x-0 border-t-0 rounded-none px-4 py-3">
-          {header ?? (
-            <div className="flex items-center justify-between gap-2 min-h-[2.25rem]">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                {backTo && (
-                  <button
-                    type="button"
-                    onClick={handleBack}
-                    aria-label={backLabel}
-                    className="shrink-0 -ml-1.5 min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/70 transition-colors"
-                  >
-                    <ArrowLeft size={20} />
-                  </button>
-                )}
-                <div className="min-w-0 flex-1">
-                  {title && (
-                    <h1 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-slate-50 leading-snug break-words">
-                      {title}
-                    </h1>
+      {hasStickyTop && (
+        <div className="sticky top-0 z-30 surface-card-glass border-x-0 border-t-0 rounded-none">
+          {hasHeader && (
+            <header className="px-4 py-3">
+              {header ?? (
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 min-h-[2.25rem]">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    {backTo && (
+                      <button
+                        type="button"
+                        onClick={handleBack}
+                        aria-label={backLabel}
+                        className="shrink-0 -ml-1.5 min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/70 transition-colors"
+                      >
+                        <ArrowLeft size={20} />
+                      </button>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      {title && (
+                        <h1 className="text-fluid-title font-extrabold tracking-tight text-slate-900 dark:text-slate-50">
+                          {title}
+                        </h1>
+                      )}
+                      {subtitle && (
+                        <p className="text-fluid-meta text-slate-500 dark:text-slate-400 mt-0.5">
+                          {subtitle}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {headerActions && (
+                    <div className="shrink-0 flex items-center gap-1.5 flex-wrap justify-end max-w-full">
+                      {headerActions}
+                    </div>
                   )}
-                  {subtitle && (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug break-words">
-                      {subtitle}
-                    </p>
-                  )}
-                </div>
-              </div>
-              {headerActions && (
-                <div className="shrink-0 flex items-center gap-1.5 flex-wrap justify-end">
-                  {headerActions}
                 </div>
               )}
+            </header>
+          )}
+
+          {subHeader && (
+            <div className="px-4 pb-2.5 pt-0.5 border-t border-slate-200/50 dark:border-slate-800/60">
+              {subHeader}
             </div>
           )}
-        </header>
-      )}
-
-      {subHeader && (
-        <div className="sticky top-[3.75rem] z-20 bg-semantic-canvas/95 border-b border-slate-200/70 dark:border-slate-800/70 px-4 py-2">
-          {subHeader}
         </div>
       )}
 

@@ -1,0 +1,114 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+.lab-stage {
+  --accent: #059669;
+  --accent-contrast: #ffffff;
+  --accent-ring: rgba(5, 150, 105, 0.44);
+  --on-surface: #0f172a;
+  --on-surface-muted: #3b4c63;
+  background-color: #e9eff6;
+  background-image: linear-gradient(180deg, #edf3f9 0%, #e4ecf5 100%);
+  color: var(--on-surface);
+}
+.lab-stage.dark {
+  --accent: #10b981;
+  --accent-contrast: #022c22;
+  --accent-ring: rgba(16, 185, 129, 0.48);
+  --on-surface: #f1f5f9;
+  --on-surface-muted: #b8c7dc;
+  background-color: #040a14;
+  background-image: linear-gradient(180deg, #060d1b 0%, #030711 100%);
+}
+
+.lab-orb {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: var(--glass-orb-opacity, 0.72);
+}
+.lab-orb-1 {
+  top: -18%;
+  left: -14%;
+  width: 24rem;
+  height: 24rem;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.34) 0%, rgba(16, 185, 129, 0.12) 45%, transparent 75%);
+}
+.lab-orb-2 {
+  top: 22%;
+  right: -16%;
+  width: 22rem;
+  height: 24rem;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.24) 0%, rgba(56, 189, 248, 0.08) 48%, transparent 75%);
+}
+.lab-orb-3 {
+  bottom: -20%;
+  left: 12%;
+  width: 24rem;
+  height: 18rem;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.2) 0%, rgba(16, 185, 129, 0.08) 50%, transparent 76%);
+}
+
+.lab-muted-text {
+  color: var(--on-surface-muted);
+}
+.lab-input {
+  background-color: var(--morph-bg-muted);
+  color: var(--on-surface);
+  border: 1px solid var(--morph-border-subtle);
+  box-shadow: var(--morph-recessed);
+}
+.lab-card-default {
+  background: var(--morph-bg);
+  color: var(--on-surface);
+  border: 1px solid var(--morph-border);
+  box-shadow: var(--morph-highlight), var(--morph-shadow);
+  -webkit-backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-blur);
+}
+.lab-card-elevated {
+  background: var(--morph-bg-elevated);
+  color: var(--on-surface);
+  border: 1px solid var(--morph-border);
+  box-shadow: var(--morph-highlight-elevated), var(--morph-shadow-elevated);
+  -webkit-backdrop-filter: var(--morph-blur);
+  backdrop-filter: var(--morph-blur);
+}
+.lab-btn-primary {
+  background-color: var(--morph-bg-accent);
+  background-image: var(--morph-sheen);
+  color: var(--accent-contrast);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: var(--morph-highlight-accent), 0 6px 16px -6px var(--accent-ring);
+}
+.lab-btn-secondary {
+  background: var(--morph-bg);
+  color: var(--on-surface);
+  border: 1px solid var(--morph-border);
+  box-shadow: var(--morph-highlight), 0 4px 12px -6px rgba(15, 23, 42, 0.16);
+}
+
+/* Balanced & Low quality tier preview mirrors body-signal/src/index.css */
+[data-visual-quality='balanced'] {
+  --morph-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(246, 250, 255, 0.72) 100%);
+}
+.dark[data-visual-quality='balanced'] {
+  --morph-bg: linear-gradient(180deg, rgba(22, 33, 54, 0.78) 0%, rgba(12, 20, 36, 0.72) 100%);
+}
+[data-visual-quality='balanced'] .lab-card-default {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+[data-visual-quality='low'] {
+  --morph-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(248, 251, 255, 0.86) 100%);
+  --morph-bg-elevated: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 251, 255, 0.92) 100%);
+}
+.dark[data-visual-quality='low'] {
+  --morph-bg: linear-gradient(180deg, rgba(22, 33, 54, 0.92) 0%, rgba(14, 22, 40, 0.88) 100%);
+  --morph-bg-elevated: linear-gradient(180deg, rgba(30, 44, 70, 0.96) 0%, rgba(16, 26, 46, 0.93) 100%);
+}
+[data-visual-quality='low'] .lab-card-default,
+[data-visual-quality='low'] .lab-card-elevated {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

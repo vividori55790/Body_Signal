@@ -22,25 +22,23 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
 }) => {
   return (
     <div className={`flex items-center justify-between gap-2 flex-wrap ${className}`}>
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center gap-2 min-w-0 flex-1">
         {icon && <span className="shrink-0 text-semantic-accent">{icon}</span>}
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <h2 className="text-sm font-extrabold tracking-tight text-slate-800 dark:text-slate-100">
+            <h2 className="text-fluid-section font-extrabold tracking-tight text-slate-800 dark:text-slate-100">
               {title}
             </h2>
             {typeof count === 'number' && (
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-semantic-accent-soft">
-                {count}
-              </span>
+              <span className="ui-badge bg-semantic-accent-soft">{count}</span>
             )}
           </div>
           {subtitle && (
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug">{subtitle}</p>
+            <p className="text-fluid-meta text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>
           )}
         </div>
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {action && <div className="shrink-0 max-w-full">{action}</div>}
     </div>
   );
 };
