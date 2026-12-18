@@ -36,6 +36,7 @@ import {
   decryptWithDeviceKey,
   generateDeviceMasterKeyHex,
   importKeyFromHex,
+  sanitizeDangerousJsonKeys,
 } from './crypto';
 import SecureAuth, { isNativeAndroidSecureAuth } from './secureAuthBridge';
 import { DEFAULT_LLM_CONFIG } from './localLlm';
@@ -573,12 +574,13 @@ export async function loadHealthData(pin?: string): Promise<{ data: HealthDataPa
     return { data: EMPTY_HEALTH_DATA, isEncrypted: false };
   }
 
+  const pinMetaRaw = await db.get('app_state', 'pin_meta');
+  const pinMeta = isRecord(pinMetaRaw) ? pinMetaRaw : null;
+  const isPinActive = Boolean(pinMeta && pinMeta.hash && pinMeta.salt);
+
   // Check if the record is an EncryptedPackage
   if (isEncryptedPackage(record)) {
     const pkg = record;
-    const pinMetaRaw = await db.get('app_state', 'pin_meta');
-    const pinMeta = isRecord(pinMetaRaw) ? pinMetaRaw : null;
-    const isPinActive = Boolean(pinMeta && pinMeta.hash && pinMeta.salt);
 
     if (isPinActive) {
       if (!pin) {
@@ -628,11 +630,14 @@ export async function loadHealthData(pin?: string): Promise<{ data: HealthDataPa
         }
         return { data: payload, isEncrypted: true };
       }
-      return { data: EMPTY_HEALTH_DATA, isEncrypted: true };
+      throw new Error('암호화된 건강 데이터를 복호화할 수 없습니다. 데이터 보호를 위해 빈 상태로 덮어쓰지 않습니다.');
     }
   }
 
-  // Plain record migration fallback (encrypt immediately at rest)
+  // Plain record migration fallback (only permitted when no PIN lock is configured)
+  if (isPinActive) {
+    throw new Error('PIN이 설정된 상태에서 비암호화 건강 데이터 레코드가 감지되어 로드를 차단했습니다.');
+  }
   const { payload } = recoverAndNormalizeHealthPayload(record);
   await saveHealthData(payload, pin).catch(() => {});
   return { data: payload, isEncrypted: false };
@@ -667,18 +672,32 @@ export async function saveHealthData(data: HealthDataPayload, pin?: string): Pro
   }
 }
 
+function isLegacyPepperEncryptedPackage(value: unknown): boolean {
+  if (!isEncryptedPackage(value)) return false;
+  return Boolean(value.hwBound && value.hwMode !== 'hmac');
+}
+
+export interface PinMigrationResult {
+  allMigrated: boolean;
+  failedKeys: string[];
+}
+
 /**
  * Migrates any PIN-encrypted records (health_data, user_settings_private, encrypted_media, totp_meta)
- * onto the active 600k + AAD (+ Android hardware pepper) session CryptoKey so raw PINs never stay in JS state.
+ * onto the active 600k + AAD (+ Android hardware HMAC) session CryptoKey so raw PINs never stay in JS state.
+ * Returns verified migration completeness so legacy hardware pepper is NEVER deleted if any legacy record remains.
  */
-export async function migratePinRecordsToSessionKey(rawPin: string): Promise<void> {
-  if (!hasActiveSessionCryptoKey()) return;
+export async function migratePinRecordsToSessionKey(rawPin: string): Promise<PinMigrationResult> {
+  if (!hasActiveSessionCryptoKey()) {
+    return { allMigrated: false, failedKeys: ['session_key_inactive'] };
+  }
+  const failedKeys: string[] = [];
   const db = await getDB();
   const record = await db.get('app_state', 'health_data');
   if (isEncryptedPackage(record)) {
     const pkg = record;
     try {
-      if (pkg.aad?.startsWith(HEALTH_DATA_AAD)) {
+      if (pkg.aad === HEALTH_DATA_AAD) {
         await decryptWithActiveSessionKey(pkg, HEALTH_DATA_AAD);
       } else {
         throw new Error('Upgrade health_data to AAD + active session KDF');
@@ -691,7 +710,9 @@ export async function migratePinRecordsToSessionKey(rawPin: string): Promise<voi
             : await decryptWithPin(pkg, rawPin, HEALTH_DATA_AAD);
         const reWrapped = await encryptWithActiveSessionKey(plain, HEALTH_DATA_AAD);
         await db.put('app_state', { ...reWrapped, mode: 'pin' }, 'health_data');
-      } catch {}
+      } catch {
+        failedKeys.push('health_data');
+      }
     }
   }
 
@@ -700,7 +721,7 @@ export async function migratePinRecordsToSessionKey(rawPin: string): Promise<voi
     const existingPrivate = await db.get('app_state', 'user_settings_private');
     if (isEncryptedPackage(existingPrivate)) {
       try {
-        if (!existingPrivate.aad?.startsWith(USER_SETTINGS_PRIVATE_AAD)) {
+        if (existingPrivate.aad !== USER_SETTINGS_PRIVATE_AAD) {
           throw new Error('Upgrade private settings to AAD');
         }
         await decryptWithActiveSessionKey(existingPrivate, USER_SETTINGS_PRIVATE_AAD);
@@ -713,25 +734,70 @@ export async function migratePinRecordsToSessionKey(rawPin: string): Promise<voi
       const loadedFull = await loadUserSettings();
       await saveUserSettings(loadedFull);
     }
-  } catch {}
+  } catch {
+    failedKeys.push('user_settings_private');
+  }
 
   try {
     const { migrateMediaToSessionKey } = await import('./mediaStorage');
-    await migrateMediaToSessionKey(rawPin);
-  } catch {}
+    const mediaRes = await migrateMediaToSessionKey(rawPin);
+    if (!mediaRes.allMigrated) {
+      failedKeys.push(...mediaRes.failedIds.map((id) => `encrypted_media:${id}`));
+    }
+  } catch {
+    failedKeys.push('encrypted_media');
+  }
 
   try {
     const { migrateTotpToSessionKey } = await import('./totp');
-    await migrateTotpToSessionKey(rawPin);
-  } catch {}
+    const totpRes = await migrateTotpToSessionKey(rawPin);
+    if (!totpRes.allMigrated) {
+      failedKeys.push('totp_meta');
+    }
+  } catch {
+    failedKeys.push('totp_meta');
+  }
+
+  // Post-migration verification scan: confirm ZERO legacy pepper-bound packages remain before allowing pepper purge
+  try {
+    for (const appKey of ['health_data', 'user_settings_private']) {
+      const checkVal = await db.get('app_state', appKey);
+      if (isLegacyPepperEncryptedPackage(checkVal) && !failedKeys.includes(appKey)) {
+        failedKeys.push(`legacy_remaining:${appKey}`);
+      }
+    }
+    const totpMeta = await db.get('app_state', 'totp_meta');
+    if (isRecord(totpMeta) && isLegacyPepperEncryptedPackage(totpMeta.encryptedSecret)) {
+      failedKeys.push('legacy_remaining:totp_meta');
+    }
+    if (db.objectStoreNames.contains('encrypted_media')) {
+      const mediaKeys = await db.getAllKeys('encrypted_media');
+      for (const mk of mediaKeys) {
+        const mVal = await db.get('encrypted_media', mk);
+        if (isLegacyPepperEncryptedPackage(mVal)) {
+          failedKeys.push(`legacy_remaining:encrypted_media:${String(mk)}`);
+        }
+      }
+    }
+  } catch {
+    failedKeys.push('legacy_verification_scan_error');
+  }
+
+  return { allMigrated: failedKeys.length === 0, failedKeys };
 }
 
 /**
- * Re-encrypts health data, private settings, diagnostic media, and TOTP secret when PIN/passphrase changes.
- * Fails closed (throws) on any decryption failure of existing encrypted records to prevent silent data loss.
+ * Re-encrypts health data, private settings, diagnostic media, TOTP secret (and optional pin_meta)
+ * atomically in a single multi-store IndexedDB readwrite transaction.
+ * Computes ALL ciphertexts in memory before mutating storage so mid-rotation failures never cause split-brain.
  */
-export async function reEncryptHealthData(newPin?: string, oldPin?: string): Promise<void> {
+export async function reEncryptHealthData(
+  newPin?: string,
+  oldPin?: string,
+  options?: { pinMetaToCommit?: PinMeta | null }
+): Promise<void> {
   const db = await getDB();
+  let nextHealthPkg: (EncryptedPackage & { mode: 'pin' | 'device' }) | null = null;
   const record = await db.get('app_state', 'health_data');
   if (record) {
     let payload: HealthDataPayload | null = null;
@@ -768,10 +834,27 @@ export async function reEncryptHealthData(newPin?: string, oldPin?: string): Pro
       payload = recoverAndNormalizeHealthPayload(record).payload;
     }
 
-    await saveHealthData(payload, newPin);
+    const toSave: HealthDataPayload = {
+      ...payload,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      lastUpdated: new Date().toISOString(),
+    };
+    const jsonStr = JSON.stringify(toSave);
+    if (newPin === SESSION_KEY_TOKEN) {
+      nextHealthPkg = { ...(await encryptWithActiveSessionKey(jsonStr, HEALTH_DATA_AAD)), mode: 'pin' };
+    } else if (newPin) {
+      nextHealthPkg = { ...(await encryptWithPin(jsonStr, newPin, undefined, HEALTH_DATA_AAD)), mode: 'pin' };
+    } else {
+      const deviceKey = await getOrCreateDeviceMasterKey();
+      nextHealthPkg = { ...(await encryptWithDeviceKey(jsonStr, deviceKey, HEALTH_DATA_AAD)), mode: 'device' };
+    }
   }
 
-  // Re-encrypt private clinical settings slice (medicationPresets, symptomPresets, filterPresets, localLlm)
+  // Prepare private clinical settings slice (medicationPresets, symptomPresets, filterPresets, localLlm)
+  let nextPrivAction:
+    | { type: 'none' }
+    | { type: 'delete' }
+    | { type: 'put'; value: EncryptedPackage & { mode: 'pin' } } = { type: 'none' };
   const privRecord = await db.get('app_state', 'user_settings_private');
   if (isEncryptedPackage(privRecord)) {
     let privPlain: string | null = null;
@@ -794,22 +877,52 @@ export async function reEncryptHealthData(newPin?: string, oldPin?: string): Pro
     }
     if (newPin === SESSION_KEY_TOKEN) {
       const nextPriv = await encryptWithActiveSessionKey(privPlain, USER_SETTINGS_PRIVATE_AAD);
-      await db.put('app_state', { ...nextPriv, mode: 'pin' }, 'user_settings_private');
+      nextPrivAction = { type: 'put', value: { ...nextPriv, mode: 'pin' } };
     } else if (newPin) {
       const nextPriv = await encryptWithPin(privPlain, newPin, undefined, USER_SETTINGS_PRIVATE_AAD);
-      await db.put('app_state', { ...nextPriv, mode: 'pin' }, 'user_settings_private');
+      nextPrivAction = { type: 'put', value: { ...nextPriv, mode: 'pin' } };
     } else {
-      await db.delete('app_state', 'user_settings_private');
+      nextPrivAction = { type: 'delete' };
     }
   }
 
-  // Re-encrypt all stored diagnostic photos with the new active key (propagates error on decrypt failure)
-  const { reEncryptAllMedia } = await import('./mediaStorage');
-  await reEncryptAllMedia(newPin, oldPin);
+  // Prepare ALL diagnostic media & TOTP secret in memory BEFORE committing any write
+  const { prepareReEncryptedMedia } = await import('./mediaStorage');
+  const preparedMedia = await prepareReEncryptedMedia(newPin, oldPin);
 
-  // Re-encrypt stored TOTP 2FA secret with the new active PIN / key
-  const { reEncryptTotpSecret } = await import('./totp');
-  await reEncryptTotpSecret(newPin, oldPin);
+  const { prepareReEncryptedTotpMeta } = await import('./totp');
+  const preparedTotpMeta = await prepareReEncryptedTotpMeta(newPin, oldPin);
+
+  // Atomic commit across app_state and encrypted_media
+  const hasMediaStore = db.objectStoreNames.contains('encrypted_media');
+  const txStores = hasMediaStore ? (['app_state', 'encrypted_media'] as const) : (['app_state'] as const);
+  const tx = db.transaction([...txStores], 'readwrite');
+  const appStore = tx.objectStore('app_state');
+  if (nextHealthPkg) {
+    await appStore.put(nextHealthPkg, 'health_data');
+  }
+  if (nextPrivAction.type === 'put') {
+    await appStore.put(nextPrivAction.value, 'user_settings_private');
+  } else if (nextPrivAction.type === 'delete') {
+    await appStore.delete('user_settings_private');
+  }
+  if (preparedTotpMeta) {
+    await appStore.put(preparedTotpMeta, 'totp_meta');
+  }
+  if (options && 'pinMetaToCommit' in options) {
+    if (options.pinMetaToCommit) {
+      await appStore.put(options.pinMetaToCommit, 'pin_meta');
+    } else {
+      await appStore.delete('pin_meta');
+    }
+  }
+  if (hasMediaStore && preparedMedia.length > 0) {
+    const mediaStore = tx.objectStore('encrypted_media');
+    for (const item of preparedMedia) {
+      await mediaStore.put(item.pkg, item.photoId);
+    }
+  }
+  await tx.done;
 }
 
 /**
@@ -898,16 +1011,16 @@ export async function loadUserSettings(): Promise<UserSettings> {
   if (isEncryptedPackage(stored)) {
     try {
       const deviceKey = await getOrCreateDeviceMasterKey();
-      const decryptedJson = await decryptWithDeviceKey(stored, deviceKey);
-      rawSettings = JSON.parse(decryptedJson);
+      const decryptedJson = await decryptWithDeviceKey(stored, deviceKey, USER_SETTINGS_PUBLIC_AAD);
+      rawSettings = sanitizeDangerousJsonKeys(JSON.parse(decryptedJson));
     } catch {
       return DEFAULT_SETTINGS;
     }
   } else {
     // Transparently encrypt legacy plaintext user_settings (which may hold localLlm.apiKey)
-    const fallbackObj = isRecord(rawSettings) ? rawSettings : {};
+    const fallbackObj = isRecord(rawSettings) ? sanitizeDangerousJsonKeys(rawSettings) : {};
     try {
-      const parsed = normalizeSettingsMedicationPresets(UserSettingsSchema.parse(rawSettings));
+      const parsed = normalizeSettingsMedicationPresets(UserSettingsSchema.parse(fallbackObj));
       await saveUserSettings(parsed);
       return parsed;
     } catch {
@@ -917,7 +1030,7 @@ export async function loadUserSettings(): Promise<UserSettings> {
     }
   }
 
-  const fallbackObj = isRecord(rawSettings) ? rawSettings : {};
+  const fallbackObj = isRecord(rawSettings) ? sanitizeDangerousJsonKeys(rawSettings) : {};
   let parsedBase: UserSettings;
   try {
     parsedBase = normalizeSettingsMedicationPresets(UserSettingsSchema.parse(rawSettings));
@@ -1042,6 +1155,19 @@ export async function saveUserSettings(settings: UserSettings): Promise<void> {
     await db.put('app_state', { ...encryptedPrivate, mode: 'pin' }, 'user_settings_private');
 
     // Keep only non-sensitive UI bootstrap settings under deviceKey
+    const publicBootstrap = scrubPrivateSettingsFromMemory(settings);
+    const encryptedPublic = await encryptWithDeviceKey(
+      JSON.stringify(publicBootstrap),
+      deviceKey,
+      USER_SETTINGS_PUBLIC_AAD
+    );
+    await db.put('app_state', { ...encryptedPublic, mode: 'device' }, 'user_settings');
+    return;
+  }
+
+  // Fail-closed privacy guard (M-2): if PIN is active but session key was cleared (lock race),
+  // NEVER downgrade private clinical presets or LLM API keys into the deviceKey-only store.
+  if (isPinActive) {
     const publicBootstrap = scrubPrivateSettingsFromMemory(settings);
     const encryptedPublic = await encryptWithDeviceKey(
       JSON.stringify(publicBootstrap),

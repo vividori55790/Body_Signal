@@ -118,8 +118,13 @@ export async function importDecryptedMediaMap(
   return restoredIds;
 }
 
+const MAX_IMAGE_FILE_BYTES = 20 * 1024 * 1024; // 20 MiB
+const MAX_IMAGE_DECODED_PIXELS = 40_000_000; // 40 MP decompression-bomb guard
+const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+
 /**
  * Resize/compress image and strip EXIF GPS/device metadata by drawing onto a canvas.
+ * Enforces file size, raster MIME allowlist (rejects SVG), and decoded pixel-count bounds.
  */
 export function compressAndStripExif(
   file: File,
@@ -127,32 +132,87 @@ export function compressAndStripExif(
   quality = 0.82
 ): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (!file || typeof file.size !== 'number' || file.size <= 0) {
+      reject(new Error('유효한 이미지 파일이 아닙니다.'));
+      return;
+    }
+    if (file.size > MAX_IMAGE_FILE_BYTES) {
+      reject(new Error('이미지 크기가 허용 한도(20MB)를 초과했습니다.'));
+      return;
+    }
+    const mime = (file.type || '').toLowerCase();
+    if (mime && !ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
+      reject(new Error('허용되지 않은 이미지 형식입니다. JPEG, PNG, WebP만 지원합니다.'));
+      return;
+    }
+    const lowerName = (file.name || '').toLowerCase();
+    if (lowerName.endsWith('.svg') || lowerName.endsWith('.svgz')) {
+      reject(new Error('SVG 이미지는 보안상 첨부할 수 없습니다.'));
+      return;
+    }
+
+    const useObjectUrl = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function';
+    const cleanupUrl = (url: string | null) => {
+      if (url && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      }
+    };
+
+    const decodeImageFromSrc = (src: string, objectUrl: string | null) => {
+      const img = new Image();
+      img.onerror = () => {
+        cleanupUrl(objectUrl);
+        reject(new Error('유효한 이미지 형식이 아닙니다.'));
+      };
+      img.onload = () => {
+        try {
+          const naturalW = img.naturalWidth || img.width;
+          const naturalH = img.naturalHeight || img.height;
+          if (!naturalW || !naturalH || naturalW * naturalH > MAX_IMAGE_DECODED_PIXELS) {
+            cleanupUrl(objectUrl);
+            reject(new Error('이미지 해상도가 허용 한도(40MP)를 초과했습니다.'));
+            return;
+          }
+          let width = naturalW;
+          let height = naturalH;
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            cleanupUrl(objectUrl);
+            reject(new Error('이미지 캔버스 컨텍스트를 생성할 수 없습니다.'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const out = canvas.toDataURL('image/jpeg', quality);
+          cleanupUrl(objectUrl);
+          resolve(out);
+        } catch (err) {
+          cleanupUrl(objectUrl);
+          reject(err);
+        }
+      };
+      img.src = src;
+    };
+
+    if (useObjectUrl) {
+      const objectUrl = URL.createObjectURL(file);
+      decodeImageFromSrc(objectUrl, objectUrl);
+      return;
+    }
+
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('이미지 파일을 읽을 수 없습니다.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('유효한 이미지 형식이 아닙니다.'));
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          const ratio = Math.min(maxDim / width, maxDim / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('이미지 캔버스 컨텍스트를 생성할 수 없습니다.'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = String(reader.result);
-    };
+    reader.onload = () => decodeImageFromSrc(String(reader.result), null);
     reader.readAsDataURL(file);
   });
 }
@@ -243,11 +303,14 @@ export async function deleteEncryptedPhoto(photoId: string): Promise<void> {
   await db.delete('encrypted_media', photoId);
 }
 
-export async function migrateMediaToSessionKey(rawPin: string): Promise<void> {
-  if (!hasActiveSessionCryptoKey()) return;
+export async function migrateMediaToSessionKey(
+  rawPin: string
+): Promise<{ allMigrated: boolean; failedIds: string[] }> {
+  if (!hasActiveSessionCryptoKey()) return { allMigrated: false, failedIds: ['session_key_inactive'] };
   const db = await getDB();
-  if (!db.objectStoreNames.contains('encrypted_media')) return;
+  if (!db.objectStoreNames.contains('encrypted_media')) return { allMigrated: true, failedIds: [] };
 
+  const failedIds: string[] = [];
   const keys = await db.getAllKeys('encrypted_media');
   for (const key of keys) {
     const photoId = String(key);
@@ -255,7 +318,7 @@ export async function migrateMediaToSessionKey(rawPin: string): Promise<void> {
     if (!pkg || pkg.v !== 1 || !pkg.ct) continue;
     const aad = buildPhotoAad(photoId);
     try {
-      if (pkg.aad?.startsWith(aad)) {
+      if (pkg.aad === aad) {
         await decryptWithActiveSessionKey(pkg, aad);
         continue;
       }
@@ -268,15 +331,22 @@ export async function migrateMediaToSessionKey(rawPin: string): Promise<void> {
             : await decryptWithPin(pkg, rawPin, aad);
         const reWrapped = await encryptWithActiveSessionKey(plain, aad);
         await db.put('encrypted_media', { ...reWrapped, mode: 'pin' }, photoId);
-      } catch {}
+      } catch {
+        failedIds.push(photoId);
+      }
     }
   }
+  return { allMigrated: failedIds.length === 0, failedIds };
 }
 
-export async function reEncryptAllMedia(newPin?: string, oldPin?: string): Promise<void> {
+export async function prepareReEncryptedMedia(
+  newPin?: string,
+  oldPin?: string
+): Promise<Array<{ photoId: string; pkg: EncryptedPackage }>> {
   const db = await getDB();
-  if (!db.objectStoreNames.contains('encrypted_media')) return;
+  if (!db.objectStoreNames.contains('encrypted_media')) return [];
 
+  const prepared: Array<{ photoId: string; pkg: EncryptedPackage }> = [];
   const keys = await db.getAllKeys('encrypted_media');
   for (const key of keys) {
     const photoId = String(key);
@@ -309,6 +379,28 @@ export async function reEncryptAllMedia(newPin?: string, oldPin?: string): Promi
     if (!plain) {
       throw new Error(`진단서 사진(${photoId}) 재암호화에 실패하여 키 변경을 중단했습니다.`);
     }
-    await saveEncryptedPhoto(photoId, plain, newPin);
+
+    let nextPkg: EncryptedPackage;
+    if (newPin === SESSION_KEY_TOKEN) {
+      nextPkg = { ...(await encryptWithActiveSessionKey(plain, aad)), mode: 'pin' };
+    } else if (newPin) {
+      nextPkg = { ...(await encryptWithPin(plain, newPin, undefined, aad)), mode: 'pin' };
+    } else {
+      const deviceKey = await getOrCreateDeviceMasterKey();
+      nextPkg = { ...(await encryptWithDeviceKey(plain, deviceKey, aad)), mode: 'device' };
+    }
+    prepared.push({ photoId, pkg: nextPkg });
   }
+  return prepared;
+}
+
+export async function reEncryptAllMedia(newPin?: string, oldPin?: string): Promise<void> {
+  const prepared = await prepareReEncryptedMedia(newPin, oldPin);
+  if (prepared.length === 0) return;
+  const db = await getDB();
+  const tx = db.transaction('encrypted_media', 'readwrite');
+  for (const item of prepared) {
+    await tx.store.put(item.pkg, item.photoId);
+  }
+  await tx.done;
 }

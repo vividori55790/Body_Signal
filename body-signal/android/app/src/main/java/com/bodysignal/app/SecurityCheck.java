@@ -87,21 +87,10 @@ public final class SecurityCheck {
             || isTamperedDebuggableRelease(context);
 
         boolean isKo = Locale.getDefault().getLanguage().startsWith("ko");
-        if (rooted) {
-            return new Result(
-                false,
-                true,
-                hooked,
-                debugger,
-                isKo
-                    ? "루팅(Rooting) 또는 커스텀 ROM(test-keys) 환경이 감지되었습니다."
-                    : "Rooted environment or custom ROM (test-keys) detected."
-            );
-        }
         if (hooked) {
             return new Result(
                 false,
-                false,
+                rooted,
                 true,
                 debugger,
                 isKo
@@ -112,12 +101,23 @@ public final class SecurityCheck {
         if (debugger) {
             return new Result(
                 false,
-                false,
+                rooted,
                 false,
                 true,
                 isKo
                     ? "디버거 연결 또는 변조된 빌드가 감지되어 실행이 차단되었습니다."
                     : "Attached debugger or tampered build detected. Launch blocked."
+            );
+        }
+        if (rooted) {
+            return new Result(
+                false,
+                true,
+                false,
+                false,
+                isKo
+                    ? "루팅(Rooting) 또는 커스텀 ROM(test-keys) 환경이 감지되었습니다."
+                    : "Rooted environment or custom ROM (test-keys) detected."
             );
         }
         return new Result(true, false, false, false, "");
@@ -203,7 +203,7 @@ public final class SecurityCheck {
         try (BufferedReader reader = new BufferedReader(new FileReader(maps))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                String lower = line.toLowerCase();
+                String lower = line.toLowerCase(Locale.ROOT);
                 for (String marker : HOOK_MARKERS) {
                     if (lower.contains(marker)) {
                         return true;

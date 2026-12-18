@@ -25,11 +25,6 @@ export interface SecureAuthPlugin {
   getOrCreateDeviceMasterKeyHex(options?: {
     migrateHexKey?: string;
   }): Promise<{ hexKey: string }>;
-  getOrCreateVaultPepperHex(): Promise<{
-    hexPepper: string;
-    hardwareBacked?: boolean;
-    strongBox?: boolean;
-  }>;
   deriveVaultHmacHex(options: { inputHex: string }): Promise<{
     hmacHex: string;
     hardwareBacked?: boolean;
@@ -52,6 +47,18 @@ export interface SecureAuthPlugin {
     remainingAttempts: number;
   }>;
   resetPinLockout(): Promise<{ success: boolean }>;
+  checkTotpLockout(): Promise<{
+    isLocked: boolean;
+    remainingMs: number;
+    failedAttempts: number;
+    consecutiveLockouts: number;
+  }>;
+  recordTotpFailure(): Promise<{
+    isLocked: boolean;
+    lockoutMs: number;
+    remainingAttempts: number;
+  }>;
+  resetTotpLockout(): Promise<{ success: boolean }>;
   copySensitiveToClipboard(options: {
     text: string;
     ttlMs?: number;

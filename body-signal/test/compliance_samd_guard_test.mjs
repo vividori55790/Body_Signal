@@ -200,6 +200,37 @@ const checks = [
       );
     },
   },
+  {
+    name: '[C-10] v3.0.3 Baseline Audit invariants (BOOT_COUNT lockout, HMAC gate, atomic rotation, sessionEpoch, AAD delimiter, scrypt logN cap)',
+    fn: () => {
+      const secureAuthJava = readApp('android/app/src/main/java/com/bodysignal/app/SecureAuthPlugin.java');
+      assert.match(secureAuthJava, /Settings\.Global\.BOOT_COUNT/);
+      assert.match(secureAuthJava, /HMAC_MAX_CALLS_PER_WINDOW/);
+      assert.match(secureAuthJava, /Cannot reset active lockout/);
+      assert.doesNotMatch(secureAuthJava, /public void getOrCreateVaultPepperHex/);
+
+      const mainActivityJava = readApp('android/app/src/main/java/com/bodysignal/app/MainActivity.java');
+      const applyIdx = mainActivityJava.indexOf('applyScreenSecurity()');
+      const superCreateIdx = mainActivityJava.indexOf('super.onCreate(savedInstanceState)');
+      assert.ok(applyIdx > 0 && applyIdx < superCreateIdx, 'applyScreenSecurity() must run before super.onCreate()');
+      assert.match(mainActivityJava, /WebSettings\.LOAD_NO_CACHE/);
+
+      const securityCheckJava = readApp('android/app/src/main/java/com/bodysignal/app/SecurityCheck.java');
+      assert.match(securityCheckJava, /toLowerCase\(Locale\.ROOT\)/);
+
+      const authCtx = readApp('src/context/AuthContext.tsx');
+      assert.match(authCtx, /sessionEpochRef/);
+      assert.match(authCtx, /migration\.allMigrated/);
+      assert.match(authCtx, /pinMetaToCommit/);
+
+      const cryptoTs = readApp('src/utils/crypto.ts');
+      assert.match(cryptoTs, /export function matchesAadContext/);
+      assert.match(cryptoTs, /export function sanitizeDangerousJsonKeys/);
+
+      const ageVaultTs = readApp('src/utils/ageVault.ts');
+      assert.match(ageVaultTs, /export function assertSafeAgeScryptWorkFactor/);
+    },
+  },
 ];
 
 let passed = 0;

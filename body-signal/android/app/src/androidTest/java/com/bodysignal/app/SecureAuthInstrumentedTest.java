@@ -9,9 +9,16 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
+import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.WebSettings;
@@ -19,6 +26,7 @@ import android.webkit.WebView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.Locale;
@@ -228,6 +236,195 @@ public class SecureAuthInstrumentedTest {
             SecretKey realKey = ((KeyStore.SecretKeyEntry) ks.getEntry("bignal_vault_hmac_key", null)).getSecretKey();
             assertNull("bignal_vault_hmac_key secret bytes must be non-extractable (null)", realKey.getEncoded());
             assertFalse("Legacy vault_pepper_ct must not exist in SharedPreferences", prefs.contains("vault_pepper_ct"));
+        }
+    }
+
+    @Test
+    public void legacyGetOrCreateVaultPepperHex_isRemovedFromPlugin() {
+        boolean foundLegacyPlaintextMethod = false;
+        boolean foundHmacMethod = false;
+        for (Method m : SecureAuthPlugin.class.getDeclaredMethods()) {
+            if ("getOrCreateVaultPepperHex".equals(m.getName())) {
+                foundLegacyPlaintextMethod = true;
+            }
+            if ("deriveVaultHmacHex".equals(m.getName())) {
+                foundHmacMethod = true;
+            }
+        }
+        assertFalse("Legacy plaintext getOrCreateVaultPepperHex must be removed (M-3)", foundLegacyPlaintextMethod);
+        assertTrue("Hardware-delegated deriveVaultHmacHex must exist", foundHmacMethod);
+    }
+
+    @Test
+    public void nativeLockout_enforcesBootCountClampingAndBlocksHmacAndActiveReset() throws Exception {
+        Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        SharedPreferences prefs = appContext.getSharedPreferences("bignal_secure_keystore_prefs", Context.MODE_PRIVATE);
+        try {
+            // H-2: Simulate stale pre-reboot 10-day elapsedRealtime lockout from a previous boot_count
+            prefs.edit()
+                .putInt("pin_lock_failed", 0)
+                .putInt("pin_lock_consecutive", 1)
+                .putLong("pin_lock_elapsed_until", SystemClock.elapsedRealtime() + (10L * 24L * 60L * 60L * 1000L))
+                .putLong("pin_lock_wall_until", System.currentTimeMillis() - 10_000L)
+                .putInt("pin_lock_boot_count", 999_999)
+                .commit();
+
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                Thread.sleep(3500);
+                CountDownLatch latch = new CountDownLatch(1);
+                AtomicReference<String> bridgeResult = new AtomicReference<>("");
+
+                String js = "(async () => {"
+                    + "try {"
+                    + "  const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureAuth;"
+                    + "  if (!p) { window.__lockTestRes = 'NO_PLUGIN'; return; }"
+                    + "  const afterBoot = await p.checkPinLockout();"
+                    + "  let lockTriggered = null;"
+                    + "  for (let i = 0; i < 5; i++) { lockTriggered = await p.recordPinFailure(); }"
+                    + "  let hmacBlocked = false;"
+                    + "  try {"
+                    + "    await p.deriveVaultHmacHex({ inputHex: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' });"
+                    + "  } catch (e) { hmacBlocked = true; }"
+                    + "  let resetBlocked = false;"
+                    + "  try {"
+                    + "    await p.resetPinLockout();"
+                    + "  } catch (e) { resetBlocked = true; }"
+                    + "  window.__lockTestRes = JSON.stringify({"
+                    + "    staleCleared: afterBoot.isLocked === false && afterBoot.remainingMs === 0,"
+                    + "    locked: lockTriggered && lockTriggered.isLocked === true && lockTriggered.lockoutMs <= 900000,"
+                    + "    hmacBlocked,"
+                    + "    resetBlocked"
+                    + "  });"
+                    + "} catch (e) { window.__lockTestRes = 'ERR:' + String(e); }"
+                    + "})();";
+
+                scenario.onActivity(activity -> activity.getBridge().getWebView().evaluateJavascript(js, null));
+                for (int i = 0; i < 20; i++) {
+                    Thread.sleep(500);
+                    CountDownLatch pollLatch = new CountDownLatch(1);
+                    scenario.onActivity(activity -> activity.getBridge().getWebView().evaluateJavascript(
+                        "window.__lockTestRes || ''",
+                        val -> {
+                            if (val != null && !val.equals("\"\"") && !val.equals("null")) {
+                                bridgeResult.set(val);
+                                latch.countDown();
+                            }
+                            pollLatch.countDown();
+                        }
+                    ));
+                    pollLatch.await(3, TimeUnit.SECONDS);
+                    if (latch.getCount() == 0) break;
+                }
+
+                String res = bridgeResult.get();
+                assertTrue("Stale pre-reboot lockout must not self-DoS (H-2): " + res, res.contains("\\\"staleCleared\\\":true"));
+                assertTrue("5 failed attempts must lock <= 15min: " + res, res.contains("\\\"locked\\\":true"));
+                assertTrue("deriveVaultHmacHex must reject during active PIN lockout (H-1): " + res, res.contains("\\\"hmacBlocked\\\":true"));
+                assertTrue("resetPinLockout must reject during active PIN lockout (H-1): " + res, res.contains("\\\"resetBlocked\\\":true"));
+            }
+        } finally {
+            prefs.edit()
+                .remove("pin_lock_failed")
+                .remove("pin_lock_consecutive")
+                .remove("pin_lock_elapsed_until")
+                .remove("pin_lock_wall_until")
+                .remove("pin_lock_boot_count")
+                .commit();
+        }
+    }
+
+    @Test
+    public void secureCapacitorWebView_rejectsObscuredTouchesAndOnlyMainActivityExported() throws Exception {
+        Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        PackageManager pm = appContext.getPackageManager();
+        PackageInfo pkgInfo = pm.getPackageInfo(
+            appContext.getPackageName(),
+            PackageManager.GET_ACTIVITIES
+                | PackageManager.GET_RECEIVERS
+                | PackageManager.GET_PROVIDERS
+                | PackageManager.GET_SERVICES
+                | PackageManager.GET_PERMISSIONS
+        );
+
+        // Verify zero-network OS permission lock
+        if (pkgInfo.requestedPermissions != null) {
+            for (String perm : pkgInfo.requestedPermissions) {
+                assertNotEquals("INTERNET permission must be stripped", "android.permission.INTERNET", perm);
+                assertNotEquals("ACCESS_NETWORK_STATE must be stripped", "android.permission.ACCESS_NETWORK_STATE", perm);
+            }
+        }
+
+        // Verify ONLY MainActivity is exported across the entire installed APK
+        int exportedActivities = 0;
+        if (pkgInfo.activities != null) {
+            for (ActivityInfo a : pkgInfo.activities) {
+                if (a.exported) {
+                    exportedActivities++;
+                    assertEquals("Only MainActivity may be exported", MainActivity.class.getName(), a.name);
+                }
+            }
+        }
+        assertEquals("Exactly 1 exported activity (MainActivity) expected", 1, exportedActivities);
+
+        if (pkgInfo.receivers != null) {
+            for (ActivityInfo r : pkgInfo.receivers) {
+                if (r.exported) {
+                    // Only standard AndroidX ProfileInstallReceiver guarded by system DUMP permission is permitted
+                    assertEquals(
+                        "Unexpected exported BroadcastReceiver: " + r.name,
+                        "androidx.profileinstaller.ProfileInstallReceiver",
+                        r.name
+                    );
+                    assertEquals(
+                        "ProfileInstallReceiver must require android.permission.DUMP",
+                        "android.permission.DUMP",
+                        r.permission
+                    );
+                }
+            }
+        }
+        if (pkgInfo.providers != null) {
+            for (ProviderInfo p : pkgInfo.providers) {
+                assertFalse("No exported ContentProvider allowed: " + p.name, p.exported);
+            }
+        }
+        if (pkgInfo.services != null) {
+            for (ServiceInfo s : pkgInfo.services) {
+                assertFalse("No exported Service allowed: " + s.name, s.exported);
+            }
+        }
+
+        // Verify SecureCapacitorWebView rejects obscured touch events (Tapjacking)
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                WebView webView = activity.getBridge().getWebView();
+                long now = SystemClock.uptimeMillis();
+                MotionEvent obscured = MotionEvent.obtain(
+                    now,
+                    now,
+                    MotionEvent.ACTION_DOWN,
+                    1,
+                    new MotionEvent.PointerProperties[] { new MotionEvent.PointerProperties() },
+                    new MotionEvent.PointerCoords[] { new MotionEvent.PointerCoords() },
+                    0,
+                    0,
+                    1f,
+                    1f,
+                    0,
+                    0,
+                    0,
+                    MotionEvent.FLAG_WINDOW_IS_OBSCURED
+                );
+                try {
+                    assertFalse(
+                        "SecureCapacitorWebView must reject FLAG_WINDOW_IS_OBSCURED touches",
+                        webView.onFilterTouchEventForSecurity(obscured)
+                    );
+                } finally {
+                    obscured.recycle();
+                }
+                assertEquals(WebSettings.LOAD_NO_CACHE, webView.getSettings().getCacheMode());
+            });
         }
     }
 }

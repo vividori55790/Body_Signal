@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PersistableBundle;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
@@ -73,14 +74,24 @@ public class SecureAuthPlugin extends Plugin {
     private static final String PREF_LOCK_CONSECUTIVE = "pin_lock_consecutive";
     private static final String PREF_LOCK_ELAPSED_UNTIL = "pin_lock_elapsed_until";
     private static final String PREF_LOCK_WALL_UNTIL = "pin_lock_wall_until";
+    private static final String PREF_LOCK_BOOT_COUNT = "pin_lock_boot_count";
+    private static final String PREF_TOTP_LOCK_FAILED = "totp_lock_failed";
+    private static final String PREF_TOTP_LOCK_CONSECUTIVE = "totp_lock_consecutive";
+    private static final String PREF_TOTP_LOCK_ELAPSED_UNTIL = "totp_lock_elapsed_until";
+    private static final String PREF_TOTP_LOCK_WALL_UNTIL = "totp_lock_wall_until";
+    private static final String PREF_TOTP_LOCK_BOOT_COUNT = "totp_lock_boot_count";
     private static final int PIN_MAX_ATTEMPTS = 5;
     private static final long PIN_BASE_LOCKOUT_MS = 30_000L;
     private static final long PIN_MAX_LOCKOUT_MS = 15 * 60_000L;
+    private static final long HMAC_RATE_WINDOW_MS = 60_000L;
+    private static final int HMAC_MAX_CALLS_PER_WINDOW = 40;
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int GCM_TAG_BITS = 128;
 
     private final Handler clipboardHandler = new Handler(Looper.getMainLooper());
     private Runnable pendingClipboardClear = null;
+    private long hmacWindowStartElapsed = 0L;
+    private int hmacWindowCallCount = 0;
 
     private SharedPreferences getPrefs() {
         return getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -192,6 +203,9 @@ public class SecureAuthPlugin extends Plugin {
                 builder.setUserAuthenticationParameters(15, KeyProperties.AUTH_DEVICE_CREDENTIAL);
             } else {
                 builder.setUserAuthenticationValidityDurationSeconds(15);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && isOsScreenLockConfigured()) {
+                builder.setUnlockedDeviceRequired(true);
             }
 
             keyGenerator.init(builder.build());
@@ -616,7 +630,13 @@ public class SecureAuthPlugin extends Plugin {
             SecretKey legacyKey = getOrCreateLegacyCredentialKey(true);
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
             cipher.init(Cipher.ENCRYPT_MODE, legacyKey);
-            byte[] encrypted = cipher.doFinal(pin.getBytes(StandardCharsets.UTF_8));
+            byte[] pinBytes = pin.getBytes(StandardCharsets.UTF_8);
+            byte[] encrypted;
+            try {
+                encrypted = cipher.doFinal(pinBytes);
+            } finally {
+                Arrays.fill(pinBytes, (byte) 0);
+            }
             byte[] iv = cipher.getIV();
 
             getPrefs().edit()
@@ -874,6 +894,30 @@ public class SecureAuthPlugin extends Plugin {
      */
     @PluginMethod
     public void deriveVaultHmacHex(PluginCall call) {
+        SharedPreferences prefs = getPrefs();
+        long lockoutRemaining = computeRemainingLockoutMs(
+            prefs,
+            PREF_LOCK_ELAPSED_UNTIL,
+            PREF_LOCK_WALL_UNTIL,
+            PREF_LOCK_BOOT_COUNT,
+            PIN_MAX_LOCKOUT_MS
+        );
+        if (lockoutRemaining > 0L) {
+            call.reject("PIN lockout active (" + lockoutRemaining + "ms remaining)");
+            return;
+        }
+        synchronized (this) {
+            long nowElapsed = SystemClock.elapsedRealtime();
+            if (hmacWindowStartElapsed == 0L || (nowElapsed - hmacWindowStartElapsed) >= HMAC_RATE_WINDOW_MS) {
+                hmacWindowStartElapsed = nowElapsed;
+                hmacWindowCallCount = 0;
+            }
+            if (hmacWindowCallCount >= HMAC_MAX_CALLS_PER_WINDOW) {
+                call.reject("Hardware HMAC rate limit exceeded");
+                return;
+            }
+            hmacWindowCallCount++;
+        }
         String inputHex = call.getString("inputHex");
         if (inputHex == null || !inputHex.matches("^[0-9a-fA-F]{64}$")) {
             call.reject("Invalid 256-bit hex input for hardware HMAC");
@@ -955,101 +999,75 @@ public class SecureAuthPlugin extends Plugin {
         call.resolve(ret);
     }
 
-    /**
-     * Legacy v3.0.0 pepper accessor kept strictly for backward compatibility with older callers.
-     * New v3.0.1+ vaults use deriveVaultHmacHex instead.
-     */
-    @PluginMethod
-    public void getOrCreateVaultPepperHex(PluginCall call) {
+    private int getCurrentBootCount() {
         try {
-            SharedPreferences prefs = getPrefs();
-            boolean[] strongBoxOut = new boolean[] { prefs.getBoolean(PREF_VAULT_PEPPER_STRONGBOX, false) };
-            SecretKey wrapKey = getOrCreateVaultPepperWrapKey(strongBoxOut);
-            String ctB64 = prefs.getString(PREF_VAULT_PEPPER_CT, null);
-            String ivB64 = prefs.getString(PREF_VAULT_PEPPER_IV, null);
-
-            if (ctB64 != null && ivB64 != null) {
-                Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-                cipher.init(
-                    Cipher.DECRYPT_MODE,
-                    wrapKey,
-                    new GCMParameterSpec(GCM_TAG_BITS, Base64.decode(ivB64, Base64.NO_WRAP))
-                );
-                byte[] plain = cipher.doFinal(Base64.decode(ctB64, Base64.NO_WRAP));
-                String hexPepper = new String(plain, StandardCharsets.UTF_8);
-                Arrays.fill(plain, (byte) 0);
-                JSObject ret = new JSObject();
-                ret.put("hexPepper", hexPepper);
-                ret.put("hardwareBacked", true);
-                ret.put("strongBox", prefs.getBoolean(PREF_VAULT_PEPPER_STRONGBOX, false));
-                call.resolve(ret);
-                return;
-            }
-
-            byte[] rawBytes = new byte[32];
-            new SecureRandom().nextBytes(rawBytes);
-            StringBuilder sb = new StringBuilder(64);
-            for (byte b : rawBytes) {
-                sb.append(String.format("%02x", b));
-            }
-            Arrays.fill(rawBytes, (byte) 0);
-            String hexPepper = sb.toString();
-
-            byte[] pepperBytes = hexPepper.getBytes(StandardCharsets.UTF_8);
-            byte[] encrypted;
-            byte[] iv;
-            try {
-                Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-                cipher.init(Cipher.ENCRYPT_MODE, wrapKey);
-                encrypted = cipher.doFinal(pepperBytes);
-                iv = cipher.getIV();
-            } finally {
-                Arrays.fill(pepperBytes, (byte) 0);
-            }
-
-            prefs.edit()
-                .putString(PREF_VAULT_PEPPER_CT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-                .putString(PREF_VAULT_PEPPER_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
-                .putBoolean(PREF_VAULT_PEPPER_STRONGBOX, strongBoxOut[0])
-                .apply();
-
-            JSObject ret = new JSObject();
-            ret.put("hexPepper", hexPepper);
-            ret.put("hardwareBacked", true);
-            ret.put("strongBox", strongBoxOut[0]);
-            call.resolve(ret);
-        } catch (Exception e) {
-            call.reject("AndroidKeyStore vault pepper error", e);
+            return Settings.Global.getInt(getContext().getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        } catch (Exception ignored) {
+            return -1;
         }
     }
 
-    private long computeRemainingLockoutMs(SharedPreferences prefs) {
-        long elapsedUntil = prefs.getLong(PREF_LOCK_ELAPSED_UNTIL, 0L);
-        long wallUntil = prefs.getLong(PREF_LOCK_WALL_UNTIL, 0L);
+    private long computeRemainingLockoutMs(
+        SharedPreferences prefs,
+        String elapsedKey,
+        String wallKey,
+        String bootCountKey,
+        long maxLockoutMs
+    ) {
+        long elapsedUntil = prefs.getLong(elapsedKey, 0L);
+        long wallUntil = prefs.getLong(wallKey, 0L);
+        int storedBootCount = prefs.getInt(bootCountKey, -1);
+        int currentBootCount = getCurrentBootCount();
         long nowElapsed = SystemClock.elapsedRealtime();
         long nowWall = System.currentTimeMillis();
 
-        long remElapsed = (elapsedUntil > 0L && nowElapsed < elapsedUntil) ? (elapsedUntil - nowElapsed) : 0L;
-        long remWall = (wallUntil > 0L && nowWall < wallUntil) ? (wallUntil - nowWall) : 0L;
-        return Math.max(remElapsed, remWall);
+        boolean sameBoot = storedBootCount >= 0 && currentBootCount >= 0 && storedBootCount == currentBootCount;
+        long remElapsed = (sameBoot && elapsedUntil > 0L && nowElapsed < elapsedUntil)
+            ? Math.min(elapsedUntil - nowElapsed, maxLockoutMs)
+            : 0L;
+        long remWall = (wallUntil > 0L && nowWall < wallUntil)
+            ? Math.min(wallUntil - nowWall, maxLockoutMs)
+            : 0L;
+        long remaining = Math.max(remElapsed, remWall);
+
+        if (remaining == 0L && (elapsedUntil > 0L || wallUntil > 0L || storedBootCount >= 0)) {
+            prefs.edit()
+                .remove(elapsedKey)
+                .remove(wallKey)
+                .remove(bootCountKey)
+                .apply();
+        }
+        return remaining;
     }
 
-    @PluginMethod
-    public void checkPinLockout(PluginCall call) {
+    private void handleCheckLockout(
+        PluginCall call,
+        String failedKey,
+        String consecutiveKey,
+        String elapsedKey,
+        String wallKey,
+        String bootCountKey
+    ) {
         SharedPreferences prefs = getPrefs();
-        long remaining = computeRemainingLockoutMs(prefs);
+        long remaining = computeRemainingLockoutMs(prefs, elapsedKey, wallKey, bootCountKey, PIN_MAX_LOCKOUT_MS);
         JSObject ret = new JSObject();
         ret.put("isLocked", remaining > 0L);
         ret.put("remainingMs", remaining);
-        ret.put("failedAttempts", prefs.getInt(PREF_LOCK_FAILED, 0));
-        ret.put("consecutiveLockouts", prefs.getInt(PREF_LOCK_CONSECUTIVE, 0));
+        ret.put("failedAttempts", prefs.getInt(failedKey, 0));
+        ret.put("consecutiveLockouts", prefs.getInt(consecutiveKey, 0));
         call.resolve(ret);
     }
 
-    @PluginMethod
-    public void recordPinFailure(PluginCall call) {
+    private void handleRecordFailure(
+        PluginCall call,
+        String failedKey,
+        String consecutiveKey,
+        String elapsedKey,
+        String wallKey,
+        String bootCountKey
+    ) {
         SharedPreferences prefs = getPrefs();
-        long existing = computeRemainingLockoutMs(prefs);
+        long existing = computeRemainingLockoutMs(prefs, elapsedKey, wallKey, bootCountKey, PIN_MAX_LOCKOUT_MS);
         if (existing > 0L) {
             JSObject ret = new JSObject();
             ret.put("isLocked", true);
@@ -1059,16 +1077,17 @@ public class SecureAuthPlugin extends Plugin {
             return;
         }
 
-        int failed = prefs.getInt(PREF_LOCK_FAILED, 0) + 1;
+        int failed = prefs.getInt(failedKey, 0) + 1;
         if (failed >= PIN_MAX_ATTEMPTS) {
-            int consecutive = prefs.getInt(PREF_LOCK_CONSECUTIVE, 0) + 1;
+            int consecutive = prefs.getInt(consecutiveKey, 0) + 1;
             long multiplier = 1L << Math.min(consecutive - 1, 6);
             long durationMs = Math.min(PIN_BASE_LOCKOUT_MS * multiplier, PIN_MAX_LOCKOUT_MS);
             prefs.edit()
-                .putInt(PREF_LOCK_FAILED, 0)
-                .putInt(PREF_LOCK_CONSECUTIVE, consecutive)
-                .putLong(PREF_LOCK_ELAPSED_UNTIL, SystemClock.elapsedRealtime() + durationMs)
-                .putLong(PREF_LOCK_WALL_UNTIL, System.currentTimeMillis() + durationMs)
+                .putInt(failedKey, 0)
+                .putInt(consecutiveKey, consecutive)
+                .putLong(elapsedKey, SystemClock.elapsedRealtime() + durationMs)
+                .putLong(wallKey, System.currentTimeMillis() + durationMs)
+                .putInt(bootCountKey, getCurrentBootCount())
                 .apply();
             JSObject ret = new JSObject();
             ret.put("isLocked", true);
@@ -1078,7 +1097,7 @@ public class SecureAuthPlugin extends Plugin {
             return;
         }
 
-        prefs.edit().putInt(PREF_LOCK_FAILED, failed).apply();
+        prefs.edit().putInt(failedKey, failed).apply();
         JSObject ret = new JSObject();
         ret.put("isLocked", false);
         ret.put("lockoutMs", 0L);
@@ -1086,17 +1105,60 @@ public class SecureAuthPlugin extends Plugin {
         call.resolve(ret);
     }
 
-    @PluginMethod
-    public void resetPinLockout(PluginCall call) {
-        getPrefs().edit()
-            .remove(PREF_LOCK_FAILED)
-            .remove(PREF_LOCK_CONSECUTIVE)
-            .remove(PREF_LOCK_ELAPSED_UNTIL)
-            .remove(PREF_LOCK_WALL_UNTIL)
+    private void handleResetLockout(
+        PluginCall call,
+        String failedKey,
+        String consecutiveKey,
+        String elapsedKey,
+        String wallKey,
+        String bootCountKey
+    ) {
+        SharedPreferences prefs = getPrefs();
+        long activeRemaining = computeRemainingLockoutMs(prefs, elapsedKey, wallKey, bootCountKey, PIN_MAX_LOCKOUT_MS);
+        if (activeRemaining > 0L) {
+            call.reject("Cannot reset active lockout (" + activeRemaining + "ms remaining)");
+            return;
+        }
+        prefs.edit()
+            .remove(failedKey)
+            .remove(consecutiveKey)
+            .remove(elapsedKey)
+            .remove(wallKey)
+            .remove(bootCountKey)
             .apply();
         JSObject ret = new JSObject();
         ret.put("success", true);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void checkPinLockout(PluginCall call) {
+        handleCheckLockout(call, PREF_LOCK_FAILED, PREF_LOCK_CONSECUTIVE, PREF_LOCK_ELAPSED_UNTIL, PREF_LOCK_WALL_UNTIL, PREF_LOCK_BOOT_COUNT);
+    }
+
+    @PluginMethod
+    public void recordPinFailure(PluginCall call) {
+        handleRecordFailure(call, PREF_LOCK_FAILED, PREF_LOCK_CONSECUTIVE, PREF_LOCK_ELAPSED_UNTIL, PREF_LOCK_WALL_UNTIL, PREF_LOCK_BOOT_COUNT);
+    }
+
+    @PluginMethod
+    public void resetPinLockout(PluginCall call) {
+        handleResetLockout(call, PREF_LOCK_FAILED, PREF_LOCK_CONSECUTIVE, PREF_LOCK_ELAPSED_UNTIL, PREF_LOCK_WALL_UNTIL, PREF_LOCK_BOOT_COUNT);
+    }
+
+    @PluginMethod
+    public void checkTotpLockout(PluginCall call) {
+        handleCheckLockout(call, PREF_TOTP_LOCK_FAILED, PREF_TOTP_LOCK_CONSECUTIVE, PREF_TOTP_LOCK_ELAPSED_UNTIL, PREF_TOTP_LOCK_WALL_UNTIL, PREF_TOTP_LOCK_BOOT_COUNT);
+    }
+
+    @PluginMethod
+    public void recordTotpFailure(PluginCall call) {
+        handleRecordFailure(call, PREF_TOTP_LOCK_FAILED, PREF_TOTP_LOCK_CONSECUTIVE, PREF_TOTP_LOCK_ELAPSED_UNTIL, PREF_TOTP_LOCK_WALL_UNTIL, PREF_TOTP_LOCK_BOOT_COUNT);
+    }
+
+    @PluginMethod
+    public void resetTotpLockout(PluginCall call) {
+        handleResetLockout(call, PREF_TOTP_LOCK_FAILED, PREF_TOTP_LOCK_CONSECUTIVE, PREF_TOTP_LOCK_ELAPSED_UNTIL, PREF_TOTP_LOCK_WALL_UNTIL, PREF_TOTP_LOCK_BOOT_COUNT);
     }
 
     /**

@@ -22,7 +22,7 @@ export const PhotoAttachmentField: React.FC<PhotoAttachmentFieldProps> = ({
   maxPhotos = 50,
   processFile = compressAndStripExif,
 }) => {
-  const { beginExternalPickerGrace } = useAuth();
+  const { beginExternalPickerGrace, endExternalPickerGrace } = useAuth();
   const { resolvedLanguage } = useSettings();
   const isEn = resolvedLanguage === 'en';
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -70,6 +70,7 @@ export const PhotoAttachmentField: React.FC<PhotoAttachmentFieldProps> = ({
     } catch (err: unknown) {
       onError?.(getErrorMessage(err, isEn ? 'Failed to process photos.' : '사진을 처리할 수 없습니다.'));
     } finally {
+      endExternalPickerGrace();
       setProgress(null);
       e.target.value = '';
     }
@@ -92,7 +93,7 @@ export const PhotoAttachmentField: React.FC<PhotoAttachmentFieldProps> = ({
           <Camera size={15} /> {isEn ? 'Camera' : '카메라 촬영'}
           <input
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             capture="environment"
             disabled={Boolean(progress)}
             onClick={() => beginExternalPickerGrace()}
@@ -104,7 +105,7 @@ export const PhotoAttachmentField: React.FC<PhotoAttachmentFieldProps> = ({
           <ImageIcon size={15} /> {isEn ? 'Gallery' : '앨범 선택'}
           <input
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             multiple
             disabled={Boolean(progress)}
             onClick={() => beginExternalPickerGrace()}

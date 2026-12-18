@@ -35,6 +35,9 @@ let memoryMeta: BiometricMeta | null = null;
 let mockModeOverride: boolean | null = null;
 
 export function setBiometricMockMode(enabled: boolean | null): void {
+  if (typeof import.meta !== 'undefined' && import.meta.env?.PROD && !import.meta.env?.TEST) {
+    return;
+  }
   mockModeOverride = enabled;
 }
 

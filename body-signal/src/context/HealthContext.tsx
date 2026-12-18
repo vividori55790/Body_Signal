@@ -390,9 +390,9 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Days tracked
     const uniqueDates = new Set(logs.map((l) => toLocalYmd(l.date)));
 
-    // Red flags accumulator
+    // Red flags accumulator (use null-prototype objects to eliminate Object.prototype key collisions)
     const redFlagsSet = new Set<string>();
-    const qualityMap: Record<string, number> = {};
+    const qualityMap: Record<string, number> = Object.create(null);
     const timingMap = {
       morningCount: 0,
       nightCount: 0,
@@ -444,7 +444,7 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       // Medications
-      const medCounts: Record<string, number> = {};
+      const medCounts: Record<string, number> = Object.create(null);
       let logsWithMeds = 0;
       const qualities = new Set<string>();
       const radiations = new Set<string>();
@@ -490,7 +490,7 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const isEn = typeof document !== 'undefined' && document.documentElement?.dataset?.lang === 'en';
 
     // Body Part distribution (split comma-separated multi-region parts)
-    const bodyPartDist: Record<string, { count: number; maxIntensity: number }> = {};
+    const bodyPartDist: Record<string, { count: number; maxIntensity: number }> = Object.create(null);
     logs.forEach((log) => {
       const cond = conditions.find((c) => c.id === log.conditionId);
       const rawPart = log.bodyPartOverride || cond?.bodyPart || (isEn ? 'Unspecified' : '미지정');
@@ -508,7 +508,7 @@ export const HealthProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
     // Medication response
-    const medMap: Record<string, { totalInt: number; count: number }> = {};
+    const medMap: Record<string, { totalInt: number; count: number }> = Object.create(null);
     logs.forEach((l) => {
       if (l.medication?.trim()) {
         const med = l.medication.trim();

@@ -46,9 +46,11 @@ export class ErrorBoundary extends Component<Props, State> {
                 ? 'Your encrypted health records remain safe on this device. Please reload the app.'
                 : '기기 내에 암호화된 건강 기록은 안전하게 보존되어 있습니다. 앱을 다시 시작해 주세요.'}
             </p>
-            <p className="text-[10px] font-mono text-rose-400 bg-slate-950 p-2 rounded-lg break-all">
-              {this.state.error.message}
-            </p>
+            {import.meta.env.DEV && (
+              <p className="text-[10px] font-mono text-rose-400 bg-slate-950 p-2 rounded-lg break-all">
+                {this.state.error.message}
+              </p>
+            )}
             <button
               type="button"
               onClick={this.handleReload}

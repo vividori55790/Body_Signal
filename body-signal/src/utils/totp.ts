@@ -20,6 +20,7 @@ import {
   EncryptedPackage,
 } from './crypto';
 import { getDB, getOrCreateDeviceMasterKey } from './storage';
+import SecureAuth, { isNativeAndroidSecureAuth } from './secureAuthBridge';
 import { isRecord } from './errors';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -145,7 +146,7 @@ export async function verifyTotpCode(secret: string, code: string, timeMs: numbe
   return false;
 }
 
-async function verifyTotpCodeWithStep(
+export async function verifyTotpCodeWithStep(
   secret: string,
   code: string,
   timeMs: number = Date.now()
@@ -217,7 +218,8 @@ async function decryptTotpSecret(pkg: EncryptedPackage, pin?: string): Promise<s
 export async function enableTotp2FA(
   secret: string,
   recoveryCodes: string[],
-  pin?: string
+  pin?: string,
+  initialMatchedStep?: number
 ): Promise<void> {
   let encryptedSecret: EncryptedPackage;
   if (pin === SESSION_KEY_TOKEN || (!pin && hasActiveSessionCryptoKey())) {
@@ -253,21 +255,22 @@ export async function enableTotp2FA(
     failedAttempts: 0,
     lockoutUntil: 0,
     consecutiveLockouts: 0,
+    ...(typeof initialMatchedStep === 'number' ? { lastUsedStep: initialMatchedStep } : {}),
   };
 
   const db = await getDB();
   await db.put('app_state', meta, 'totp_meta');
 }
 
-export async function migrateTotpToSessionKey(rawPin: string): Promise<void> {
-  if (!hasActiveSessionCryptoKey()) return;
+export async function migrateTotpToSessionKey(rawPin: string): Promise<{ allMigrated: boolean }> {
+  if (!hasActiveSessionCryptoKey()) return { allMigrated: false };
   const meta = await getTotpMeta();
-  if (!meta || !meta.enabled || !meta.encryptedSecret) return;
+  if (!meta || !meta.enabled || !meta.encryptedSecret) return { allMigrated: true };
   try {
     const pkg = meta.encryptedSecret;
-    if (pkg.aad?.startsWith(TOTP_SECRET_AAD)) {
+    if (pkg.aad === TOTP_SECRET_AAD) {
       await decryptWithActiveSessionKey(pkg, TOTP_SECRET_AAD);
-      return;
+      return { allMigrated: true };
     }
     throw new Error('Upgrade TOTP secret package to AAD + active session KDF');
   } catch {
@@ -276,13 +279,19 @@ export async function migrateTotpToSessionKey(rawPin: string): Promise<void> {
       const nextEncrypted = await encryptWithActiveSessionKey(secret, TOTP_SECRET_AAD);
       const db = await getDB();
       await db.put('app_state', { ...meta, encryptedSecret: nextEncrypted }, 'totp_meta');
-    } catch {}
+      return { allMigrated: true };
+    } catch {
+      return { allMigrated: false };
+    }
   }
 }
 
-export async function reEncryptTotpSecret(newPin?: string, oldPin?: string): Promise<void> {
+export async function prepareReEncryptedTotpMeta(
+  newPin?: string,
+  oldPin?: string
+): Promise<TotpMeta | null> {
   const meta = await getTotpMeta();
-  if (!meta || !meta.enabled || !meta.encryptedSecret) return;
+  if (!meta || !meta.enabled || !meta.encryptedSecret) return null;
 
   const secret = await decryptTotpSecret(meta.encryptedSecret, oldPin);
   let nextEncrypted: EncryptedPackage;
@@ -294,8 +303,14 @@ export async function reEncryptTotpSecret(newPin?: string, oldPin?: string): Pro
     const deviceKey = await getOrCreateDeviceMasterKey();
     nextEncrypted = await encryptWithDeviceKey(secret, deviceKey, TOTP_SECRET_AAD);
   }
+  return { ...meta, encryptedSecret: nextEncrypted };
+}
+
+export async function reEncryptTotpSecret(newPin?: string, oldPin?: string): Promise<void> {
+  const nextMeta = await prepareReEncryptedTotpMeta(newPin, oldPin);
+  if (!nextMeta) return;
   const db = await getDB();
-  await db.put('app_state', { ...meta, encryptedSecret: nextEncrypted }, 'totp_meta');
+  await db.put('app_state', nextMeta, 'totp_meta');
 }
 
 export async function disableTotp2FA(): Promise<void> {
@@ -314,6 +329,14 @@ export async function verifyStoredTotpOrRecovery(
     if (!meta || !meta.enabled) return { valid: true, usedRecovery: false };
 
     const now = Date.now();
+    if (isNativeAndroidSecureAuth()) {
+      try {
+        const nativeLock = await SecureAuth.checkTotpLockout();
+        if (nativeLock.isLocked && nativeLock.remainingMs > 0) {
+          return { valid: false, usedRecovery: false, lockoutMs: nativeLock.remainingMs };
+        }
+      } catch {}
+    }
     if (meta.lockoutUntil && now < meta.lockoutUntil) {
       return { valid: false, usedRecovery: false, lockoutMs: meta.lockoutUntil - now };
     }
@@ -325,6 +348,34 @@ export async function verifyStoredTotpOrRecovery(
       lockoutMs?: number;
       remainingAttempts?: number;
     }> => {
+      if (isNativeAndroidSecureAuth()) {
+        try {
+          const nativeRes = await SecureAuth.recordTotpFailure();
+          if (nativeRes.isLocked) {
+            await db.put(
+              'app_state',
+              {
+                ...meta,
+                failedAttempts: 0,
+                consecutiveLockouts: (meta.consecutiveLockouts || 0) + 1,
+                lockoutUntil: Date.now() + nativeRes.lockoutMs,
+              },
+              'totp_meta'
+            );
+            return { valid: false, usedRecovery: false, lockoutMs: nativeRes.lockoutMs };
+          }
+          await db.put(
+            'app_state',
+            { ...meta, failedAttempts: TOTP_MAX_ATTEMPTS - nativeRes.remainingAttempts },
+            'totp_meta'
+          );
+          return {
+            valid: false,
+            usedRecovery: false,
+            remainingAttempts: nativeRes.remainingAttempts,
+          };
+        } catch {}
+      }
       const failed = (meta.failedAttempts || 0) + 1;
       if (failed >= TOTP_MAX_ATTEMPTS) {
         const consecutive = (meta.consecutiveLockouts || 0) + 1;
@@ -352,6 +403,14 @@ export async function verifyStoredTotpOrRecovery(
       };
     };
 
+    const resetNativeTotpLockout = async () => {
+      if (isNativeAndroidSecureAuth()) {
+        try {
+          await SecureAuth.resetTotpLockout();
+        } catch {}
+      }
+    };
+
     const cleaned = (input || '').trim();
     if (/^\d{6}$/.test(cleaned.replace(/\s+/g, ''))) {
       try {
@@ -362,6 +421,7 @@ export async function verifyStoredTotpOrRecovery(
           if (typeof meta.lastUsedStep === 'number' && matchedStep <= meta.lastUsedStep) {
             return recordFailure();
           }
+          await resetNativeTotpLockout();
           await db.put(
             'app_state',
             {

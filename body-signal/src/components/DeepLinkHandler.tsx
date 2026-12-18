@@ -70,6 +70,8 @@ export function resolveSafeDeepLinkTarget(urlString: string): DeepLinkAction {
   return { kind: 'ignore' };
 }
 
+let consumedColdStartLaunchUrl: string | null = null;
+
 export const DeepLinkHandler: React.FC = () => {
   const navigate = useNavigate();
   const { openAcute } = useAcutePain();
@@ -87,10 +89,11 @@ export const DeepLinkHandler: React.FC = () => {
   );
 
   useEffect(() => {
-    // 1. Cold start launch URL check
+    // 1. Cold start launch URL check (consume at most once per app process so re-unlock does not replay)
     CapApp.getLaunchUrl()
       .then((launchUrl) => {
-        if (launchUrl?.url) {
+        if (launchUrl?.url && consumedColdStartLaunchUrl !== launchUrl.url) {
+          consumedColdStartLaunchUrl = launchUrl.url;
           handleDeepLink(launchUrl.url);
         }
       })

@@ -23,6 +23,7 @@ import BodyMap from '../components/BodyMap';
 import TrustBadge from '../components/TrustBadge';
 import { format } from 'date-fns';
 import { triggerHaptic } from '../utils/native';
+import { copySensitiveText } from '../utils/clipboard';
 import {
   categorizeByDepartment,
   DepartmentBriefingGroup,
@@ -87,7 +88,7 @@ export const ClinicalBriefingPage: React.FC<{ embedded?: boolean }> = ({ embedde
 
   const handleCopyText = async (text: string, formatKey: string) => {
     triggerHaptic();
-    await navigator.clipboard.writeText(text);
+    await copySensitiveText(text);
     setCopiedFormat(formatKey);
     setTimeout(() => setCopiedFormat(null), 2500);
   };
@@ -95,7 +96,7 @@ export const ClinicalBriefingPage: React.FC<{ embedded?: boolean }> = ({ embedde
   const handleCopyDeptSummary = async (group: DepartmentBriefingGroup) => {
     triggerHaptic();
     const text = generateDepartmentSummaryText([group]);
-    await navigator.clipboard.writeText(text);
+    await copySensitiveText(text);
     setCopiedFormat(group.departmentName);
     setTimeout(() => setCopiedFormat(null), 2500);
   };
@@ -755,7 +756,7 @@ export const ClinicalBriefingPage: React.FC<{ embedded?: boolean }> = ({ embedde
                     type="button"
                     onClick={() => {
                       triggerHaptic();
-                      navigator.clipboard.writeText(aiAnalysis);
+                      void copySensitiveText(aiAnalysis);
                     }}
                     className="text-[10px] font-bold text-purple-700 dark:text-purple-300 underline"
                   >

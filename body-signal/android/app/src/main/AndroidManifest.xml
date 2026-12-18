@@ -18,6 +18,11 @@
     <queries>
         <package android:name="com.topjohnwu.magisk" />
         <package android:name="eu.chainfire.supersu" />
+        <package android:name="com.noshufou.android.su" />
+        <package android:name="com.koushikdutta.superuser" />
+        <package android:name="com.thirdparty.superuser" />
+        <package android:name="com.yellowes.su" />
+        <package android:name="me.phh.superuser" />
         <package android:name="de.robv.android.xposed.installer" />
         <package android:name="org.lsposed.manager" />
         <package android:name="io.github.lsposed.manager" />

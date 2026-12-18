@@ -32,3 +32,10 @@
     @com.getcapacitor.annotation.ActivityCallback <methods>;
 }
 -keepattributes *Annotation*
+
+# Strip verbose/debug/info Android Log calls in release builds to avoid Logcat metadata leaks
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

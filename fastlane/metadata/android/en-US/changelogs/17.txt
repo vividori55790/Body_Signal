@@ -1,0 +1,5 @@
+v3.0.3
+- Baseline OWASP MASVS security audit remediation:
+- Native lockout hardening: enforced BOOT_COUNT + 15m clamp (fixes post-reboot self-DoS), hardware HMAC lockout/rate gate, active lockout reset guard, and monotonic native TOTP lockout.
+- Vault atomicity & crypto: atomic multi-store key rotation, verified migration before legacy pepper purge, strict AES-GCM AAD delimiters, session-epoch lock race guards, and backup/image/scrypt logN=18 bounds.
+- Expanded AVD & Vitest regression gates.

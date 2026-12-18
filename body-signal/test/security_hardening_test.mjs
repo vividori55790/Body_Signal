@@ -325,7 +325,7 @@ const tests = [
       assert.match(storageSrc, /encryptWithDeviceKey\(/);
       assert.match(storageSrc, /user_settings_private/);
       assert.match(storageSrc, /isEncryptedPackage\(stored\)/);
-      assert.match(storageSrc, /decryptWithDeviceKey\(stored,\s*deviceKey\)/);
+      assert.match(storageSrc, /decryptWithDeviceKey\(stored,\s*deviceKey,\s*USER_SETTINGS_PUBLIC_AAD\)/);
 
       const totpSrc = read('src/utils/totp.ts');
       assert.match(totpSrc, /TOTP_MAX_ATTEMPTS\s*=\s*5/);

@@ -49,6 +49,8 @@ import {
   encryptBackupWithPassphrase,
   decryptBackupWithPassphrase,
   inspectBackupEnvelope,
+  MAX_BACKUP_FILE_BYTES,
+  sanitizeDangerousJsonKeys,
 } from '../utils/crypto';
 import {
   buildPlaintextVaultJson,
@@ -62,7 +64,7 @@ import {
   generateTotpSecret,
   buildOtpAuthUri,
   generateRecoveryCodes,
-  verifyTotpCode,
+  verifyTotpCodeWithStep,
 } from '../utils/totp';
 import { copySensitiveText } from '../utils/clipboard';
 import { isNativeAndroidSecureAuth } from '../utils/secureAuthBridge';
@@ -309,14 +311,14 @@ export const SettingsPage: React.FC = () => {
   };
 
   const confirmEnableTotp = async () => {
-    const valid = await verifyTotpCode(totpSecret, totpVerifyCode);
-    if (!valid) {
+    const { matched, matchedStep } = await verifyTotpCodeWithStep(totpSecret, totpVerifyCode);
+    if (!matched) {
       setTotpSetupError(
         isEn ? 'The 6-digit authenticator code does not match.' : '인증 앱의 6자리 코드가 일치하지 않습니다.'
       );
       return;
     }
-    await enableTotp(totpSecret, totpRecoveryCodes);
+    await enableTotp(totpSecret, totpRecoveryCodes, matchedStep ?? undefined);
     closeTotpSetupModal();
     showToast(isEn ? 'Two-Factor Authentication (TOTP 2FA) enabled.' : '2단계 인증(TOTP 2FA)이 활성화되었습니다.');
   };
@@ -431,8 +433,8 @@ export const SettingsPage: React.FC = () => {
     triggerHaptic();
     const escapeCsv = (v: unknown) => {
       const raw = String(v ?? '');
-      // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR)
-      const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      // Neutralize spreadsheet formula injection (including leading whitespace/control chars)
+      const safe = /^[\s\t\r\n]*[=+\-@|]/.test(raw) ? `'${raw}` : raw;
       return `"${safe.replaceAll('"', '""')}"`;
     };
     const rows = [
@@ -472,6 +474,13 @@ export const SettingsPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      if (file.size > MAX_BACKUP_FILE_BYTES) {
+        throw new Error(
+          isEn
+            ? 'Backup file exceeds the 50MB size limit.'
+            : '백업 파일 크기가 허용 한도(50MB)를 초과했습니다.'
+        );
+      }
       const arrayBuf = await file.arrayBuffer();
       const bytes = new Uint8Array(arrayBuf);
 
@@ -489,7 +498,7 @@ export const SettingsPage: React.FC = () => {
       // 2. Legacy Bignal encrypted JSON or plaintext JSON
       const text = new TextDecoder('utf-8').decode(bytes);
       const inspection = inspectBackupEnvelope(text);
-      const parsed = JSON.parse(text);
+      const parsed = sanitizeDangerousJsonKeys(JSON.parse(text));
 
       if (inspection.isEncrypted) {
         setPendingImportRaw(text);
@@ -2350,7 +2359,7 @@ export const SettingsPage: React.FC = () => {
         <div>
           <span className="ui-pill min-h-[1.75rem] text-slate-500 dark:text-slate-400">
             <Shield size={12} className="text-semantic-accent" />
-            Body Signal Mobile v3.0.2 (Encrypted)
+            Body Signal Mobile v3.0.3 (Encrypted)
           </span>
         </div>
       </div>

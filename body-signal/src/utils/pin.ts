@@ -213,14 +213,14 @@ export async function ensurePinSessionSalt(): Promise<string> {
   return sessionSalt;
 }
 
-export async function setAppPin(
+export async function preparePinMeta(
   pin: string,
   options?: {
     isOsCredentialOnly?: boolean;
     allowLegacyLength?: boolean;
     secretMode?: VaultSecretMode;
   }
-): Promise<string> {
+): Promise<{ meta: PinMeta; sessionSalt: string; hwMode: HardwareBindingMode }> {
   const mode: VaultSecretMode =
     options?.secretMode || (options?.isOsCredentialOnly ? 'os_credential' : 'pin6');
 
@@ -269,6 +269,18 @@ export async function setAppPin(
     ...(hwMode === 'hmac' ? { hwMode: 'hmac' as const } : {}),
     sessionSalt,
   };
+  return { meta, sessionSalt, hwMode };
+}
+
+export async function setAppPin(
+  pin: string,
+  options?: {
+    isOsCredentialOnly?: boolean;
+    allowLegacyLength?: boolean;
+    secretMode?: VaultSecretMode;
+  }
+): Promise<string> {
+  const { meta, sessionSalt } = await preparePinMeta(pin, options);
   await savePinMeta(meta);
   if (isNativeAndroidSecureAuth()) {
     await SecureAuth.resetPinLockout().catch(() => {});

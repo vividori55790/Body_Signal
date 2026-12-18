@@ -21,7 +21,12 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(SecureAuthPlugin.class);
+        applyScreenSecurity();
+        SecurityCheck.Result preCheck = SecurityCheck.assessDevice(this);
+        boolean preHardThreat = !preCheck.secure && (preCheck.hooked || preCheck.debuggerAttached);
+        if (!preHardThreat) {
+            registerPlugin(SecureAuthPlugin.class);
+        }
         super.onCreate(savedInstanceState);
         if (!BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(false);
@@ -84,20 +89,33 @@ public class MainActivity extends BridgeActivity {
         try {
             File cacheDir = getCacheDir();
             if (cacheDir != null && cacheDir.isDirectory()) {
-                File[] files = cacheDir.listFiles();
-                if (files != null) {
-                    for (File f : files) {
-                        if (f.isFile()) {
-                            String lower = f.getName().toLowerCase(Locale.US);
-                            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp")) {
-                                //noinspection ResultOfMethodCallIgnored
-                                f.delete();
-                            }
-                        }
-                    }
-                }
+                sweepTempCacheDirRecursive(cacheDir, 0);
             }
         } catch (Exception ignored) {
+        }
+    }
+
+    private void sweepTempCacheDirRecursive(File dir, int depth) {
+        if (dir == null || !dir.isDirectory() || depth > 4) return;
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            String name = f.getName();
+            if (f.isDirectory()) {
+                // Skip Chromium/WebView internal directories
+                if ("WebView".equals(name) || name.startsWith("org.chromium")) {
+                    continue;
+                }
+                sweepTempCacheDirRecursive(f, depth + 1);
+            } else if (f.isFile()) {
+                String lower = name.toLowerCase(Locale.ROOT);
+                if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png")
+                    || lower.endsWith(".webp") || lower.endsWith(".heic") || lower.endsWith(".age")
+                    || lower.endsWith(".json") || lower.endsWith(".csv") || lower.endsWith(".tmp")) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
         }
     }
 
@@ -131,6 +149,7 @@ public class MainActivity extends BridgeActivity {
                 ws.setAllowFileAccessFromFileURLs(false);
                 ws.setAllowUniversalAccessFromFileURLs(false);
                 ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+                ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
             }
         }
     }
@@ -141,12 +160,16 @@ public class MainActivity extends BridgeActivity {
         // Rooted / custom ROM (test-keys) environments are handed to the in-app high-risk warning & explicit opt-in flow (D-01)
         // so custom ROM users and F-Droid reviewers can acknowledge the risk and export encrypted backups.
         boolean hardThreat = !integrity.secure && (integrity.hooked || integrity.debuggerAttached);
-        if (hardThreat && !securityBlocked) {
-            securityBlocked = true;
+        if (hardThreat) {
             if (getBridge() != null && getBridge().getWebView() != null) {
                 getBridge().getWebView().stopLoading();
                 getBridge().getWebView().loadUrl("about:blank");
             }
+            if (securityBlocked) {
+                finishAffinity();
+                return;
+            }
+            securityBlocked = true;
             boolean isKo = java.util.Locale.getDefault().getLanguage().startsWith("ko");
             new AlertDialog.Builder(this)
                 .setTitle(isKo ? "보안 위협 감지" : "Security Threat Detected")

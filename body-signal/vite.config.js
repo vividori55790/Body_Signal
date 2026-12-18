@@ -71,6 +71,7 @@ export default defineConfig(({ command }) => ({
       }
     }),
   ],
+  esbuild: command === 'build' ? { pure: ['console.debug', 'console.info', 'console.log'] } : undefined,
   build: {
     sourcemap: false,
     rollupOptions: {

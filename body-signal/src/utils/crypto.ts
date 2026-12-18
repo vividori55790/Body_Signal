@@ -54,6 +54,39 @@ export interface EncryptedPackage {
 
 const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[a-z0-9+/=\s]+$/i;
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+export const MAX_BACKUP_FILE_BYTES = 50 * 1024 * 1024; // 50 MiB ceiling
+
+/**
+ * Recursively strips prototype-pollution keys (`__proto__`, `constructor`, `prototype`)
+ * from untrusted parsed JSON values.
+ */
+export function sanitizeDangerousJsonKeys<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeDangerousJsonKeys(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_OBJECT_KEYS.has(k)) continue;
+      clean[k] = sanitizeDangerousJsonKeys(v);
+    }
+    return clean as T;
+  }
+  return value;
+}
+
+/**
+ * Strict delimiter-aware AES-GCM AAD context matcher.
+ * Prevents cross-context prefix collisions such as `user_settings` matching `user_settings_private`
+ * or `diag_photo_1` matching `diag_photo_10`.
+ */
+export function matchesAadContext(actualAad: string, expectedAadPrefix: string): boolean {
+  return (
+    actualAad === expectedAadPrefix ||
+    actualAad.startsWith(`${expectedAadPrefix}|`) ||
+    actualAad.startsWith(`${expectedAadPrefix}:`)
+  );
+}
 
 export function isSafeMediaPhotoId(id: string): boolean {
   if (typeof id !== 'string') return false;
@@ -385,7 +418,7 @@ export async function decryptWithActiveSessionKey(
   if (pkgHwMode !== activeSessionHwMode) {
     throw new Error('세션 하드웨어 바인딩 상태가 일치하지 않아 키 재유도가 필요합니다.');
   }
-  if (expectedAadPrefix && pkg.aad && !pkg.aad.startsWith(expectedAadPrefix)) {
+  if (expectedAadPrefix && pkg.aad && !matchesAadContext(pkg.aad, expectedAadPrefix)) {
     throw new Error('암호문 AAD 컨텍스트가 일치하지 않습니다.');
   }
   return decryptWithKey(pkg, activeSessionCryptoKey);
@@ -430,7 +463,12 @@ export async function encryptWithPin(
     ? { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(aadContext) }
     : { name: 'AES-GCM', iv };
 
-  const ciphertextBuffer = await crypto.subtle.encrypt(algorithm, key, encodedData);
+  let ciphertextBuffer: ArrayBuffer;
+  try {
+    ciphertextBuffer = await crypto.subtle.encrypt(algorithm, key, encodedData);
+  } finally {
+    zeroBytes(encodedData);
+  }
 
   return {
     v: 1,
@@ -459,7 +497,7 @@ export async function decryptWithPin(
   expectedAadPrefix?: string,
   pepperHex?: string | null
 ): Promise<string> {
-  if (expectedAadPrefix && pkg.aad && !pkg.aad.startsWith(expectedAadPrefix)) {
+  if (expectedAadPrefix && pkg.aad && !matchesAadContext(pkg.aad, expectedAadPrefix)) {
     throw new Error('암호문 AAD 컨텍스트가 일치하지 않습니다.');
   }
   if (expectedAadPrefix && !pkg.aad && expectedAadPrefix.startsWith('bignal-backup-v2:')) {
@@ -707,10 +745,13 @@ export async function decryptBackupWithPassphrase(
   encryptedFileContent: string,
   passphrase: string
 ): Promise<string> {
+  if (typeof encryptedFileContent !== 'string' || encryptedFileContent.length > MAX_BACKUP_FILE_BYTES) {
+    throw new Error('백업 파일 크기가 허용 한도(50MB)를 초과했습니다.');
+  }
   let parsedFile: unknown;
   let pkg: EncryptedPackage;
   try {
-    parsedFile = JSON.parse(encryptedFileContent);
+    parsedFile = sanitizeDangerousJsonKeys(JSON.parse(encryptedFileContent));
     const maybeWrapped = isRecord(parsedFile) && parsedFile.data !== undefined ? parsedFile.data : parsedFile;
     pkg = maybeWrapped as EncryptedPackage;
   } catch {
@@ -784,18 +825,20 @@ export async function decryptBackupWithPassphrase(
         }
         mergeValidatedMediaChunk(mergedMedia, chunkEnvelope.media);
       }
-      return JSON.stringify({
-        ...coreObj,
-        encryptedMedia: { ...mergedMedia },
-      });
+      return JSON.stringify(
+        sanitizeDangerousJsonKeys({
+          ...sanitizeDangerousJsonKeys(coreObj),
+          encryptedMedia: { ...mergedMedia },
+        })
+      );
     }
 
-    return corePayloadJson;
+    return JSON.stringify(sanitizeDangerousJsonKeys(JSON.parse(corePayloadJson)));
   }
 
   // Legacy v1 or legacy v2 (pre-manifest) backward-compatible decryption
   const decryptedJson = await decryptWithPin(pkg, passphrase, undefined, null);
-  const envelope = JSON.parse(decryptedJson);
+  const envelope = sanitizeDangerousJsonKeys(JSON.parse(decryptedJson));
 
   let corePayloadJson = decryptedJson;
   if (envelope.checksum && envelope.payload) {
@@ -815,11 +858,11 @@ export async function decryptBackupWithPassphrase(
     if (parsedFile.mediaChunks.length > MAX_BACKUP_MEDIA_CHUNKS) {
       throw new Error('백업 미디어 청크 수가 허용 한도를 초과했습니다.');
     }
-    const coreObj = JSON.parse(corePayloadJson);
+    const coreObj = sanitizeDangerousJsonKeys(JSON.parse(corePayloadJson));
     const mergedMedia: Record<string, string> = Object.create(null);
     for (const chunkPkg of parsedFile.mediaChunks) {
       const decChunkJson = await decryptWithPin(chunkPkg as EncryptedPackage, passphrase, undefined, null);
-      const chunkEnvelope = JSON.parse(decChunkJson);
+      const chunkEnvelope = sanitizeDangerousJsonKeys(JSON.parse(decChunkJson));
       if (chunkEnvelope.checksum && chunkEnvelope.media) {
         const expectedChunkHash = await computeSha256Checksum(JSON.stringify(chunkEnvelope.media));
         if (!constantTimeEqual(expectedChunkHash, chunkEnvelope.checksum)) {
@@ -834,7 +877,7 @@ export async function decryptBackupWithPassphrase(
     });
   }
 
-  return corePayloadJson;
+  return JSON.stringify(sanitizeDangerousJsonKeys(JSON.parse(corePayloadJson)));
 }
 
 /**
@@ -955,7 +998,12 @@ export async function encryptWithKey(
     ? { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(aadContext) }
     : { name: 'AES-GCM', iv };
 
-  const ciphertextBuffer = await crypto.subtle.encrypt(algorithm, key, encoded);
+  let ciphertextBuffer: ArrayBuffer;
+  try {
+    ciphertextBuffer = await crypto.subtle.encrypt(algorithm, key, encoded);
+  } finally {
+    zeroBytes(encoded);
+  }
   return {
     v: 1,
     salt: bufferToHex(salt.buffer),
@@ -974,7 +1022,7 @@ export async function decryptWithKey(
   key: CryptoKey,
   expectedAadPrefix?: string
 ): Promise<string> {
-  if (expectedAadPrefix && pkg.aad && !pkg.aad.startsWith(expectedAadPrefix)) {
+  if (expectedAadPrefix && pkg.aad && !matchesAadContext(pkg.aad, expectedAadPrefix)) {
     throw new Error('데이터 복호화 실패: 암호문 컨텍스트(AAD)가 일치하지 않습니다.');
   }
   if (expectedAadPrefix && !pkg.aad && expectedAadPrefix.startsWith('bignal-backup-v2:')) {

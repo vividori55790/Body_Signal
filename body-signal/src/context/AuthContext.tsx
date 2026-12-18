@@ -5,8 +5,7 @@ import {
   getPinRequirements,
   ensurePinSessionSalt,
   verifyAppPin,
-  setAppPin,
-  removeAppPin,
+  preparePinMeta,
   checkLockout,
   configureVaultHardwareBinding,
   purgeLegacyHardwarePepper,
@@ -69,7 +68,7 @@ interface AuthContextValue {
   toggleBiometric: (enable: boolean, verifiedPin?: string) => Promise<boolean>;
   setupOsCredentialLock: () => Promise<boolean>;
   setupOsCredentialLockWithRecovery: () => Promise<{ success: boolean; recoveryPin?: string }>;
-  enableTotp: (secret: string, recoveryCodes: string[]) => Promise<void>;
+  enableTotp: (secret: string, recoveryCodes: string[], initialMatchedStep?: number) => Promise<void>;
   disableTotp: (verificationCode: string) => Promise<{ success: boolean; message?: string }>;
   setupNewPin: (
     pin: string,
@@ -127,8 +126,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const pinLengthHintRef = useRef<number>(FIXED_PIN_LENGTH);
   const pendingPinRef = useRef<string | null>(null);
   const integrityRiskAcceptedRef = useRef<boolean>(false);
+  const sessionEpochRef = useRef<number>(0);
 
   const purgeLockedSessionMemory = useCallback(() => {
+    sessionEpochRef.current += 1;
     clearSessionCryptoKey();
     clearCachedDeviceMasterKey();
     pendingPinRef.current = null;
@@ -263,7 +264,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       });
 
-    // Background Privacy Shield & Immediate Background RAM Purge
+    // Background Privacy Shield & Synchronous Background RAM Purge (H-5)
     const onAppBackground = () => {
       backgroundTimeRef.current = Date.now();
       setIsPrivacyMasked(true);
@@ -274,14 +275,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const graceUntil = externalPickerGraceUntilRef.current;
       const inExternalPickerGrace = Boolean(graceUntil && Date.now() <= graceUntil);
       if (isPinSetRef.current && !inExternalPickerGrace) {
-        backgroundLockTimerRef.current = setTimeout(() => {
-          backgroundLockTimerRef.current = null;
-          const activeGrace = externalPickerGraceUntilRef.current;
-          if (activeGrace && Date.now() <= activeGrace) return;
-          if (isPinSetRef.current) {
-            purgeLockedSessionMemory();
-          }
-        }, BACKGROUND_LOCK_DELAY_MS);
+        // Purge immediately so Android WebView timer throttling cannot leave plaintext PHI in background RAM
+        purgeLockedSessionMemory();
       }
     };
 
@@ -387,10 +382,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [isUnlocked, isPinSet, purgeLockedSessionMemory]);
 
-  const establishNonExtractableSession = async (pin: string) => {
+  const establishNonExtractableSession = async (pin: string, expectedEpoch?: number): Promise<boolean> => {
+    const epoch = expectedEpoch ?? sessionEpochRef.current;
     const binding = await configureVaultHardwareBinding({
       loadLegacyPepperForMigration: true,
     });
+    if (sessionEpochRef.current !== epoch || isDeviceCompromised) {
+      clearSessionCryptoKey();
+      return false;
+    }
     const sessionSalt = await ensurePinSessionSalt();
     await initSessionCryptoKeyFromPin(
       pin,
@@ -399,18 +399,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       null,
       binding.hwMode
     );
-    await migratePinRecordsToSessionKey(pin);
-    if (binding.hwMode === 'hmac' && binding.legacyPepperHex) {
+    if (sessionEpochRef.current !== epoch || isDeviceCompromised) {
+      clearSessionCryptoKey();
+      return false;
+    }
+    const migration = await migratePinRecordsToSessionKey(pin);
+    if (binding.hwMode === 'hmac' && binding.legacyPepperHex && migration.allMigrated) {
       await purgeLegacyHardwarePepper();
+    }
+    if (sessionEpochRef.current !== epoch || isDeviceCompromised) {
+      clearSessionCryptoKey();
+      return false;
     }
     setIsHardwareBound(isSessionHardwareBound());
     setKdfIterations(DEFAULT_PBKDF2_ITERATIONS);
     setActiveSessionPin(SESSION_KEY_TOKEN);
     setIsUnlocked(true);
     emitAuthSessionChanged(true);
+    return true;
   };
 
-  const completePrimaryFactor = async (pin: string, bypassSecondFactor = false): Promise<boolean> => {
+  const completePrimaryFactor = async (
+    pin: string,
+    bypassSecondFactor = false,
+    expectedEpoch?: number
+  ): Promise<boolean> => {
+    const epoch = expectedEpoch ?? sessionEpochRef.current;
+    if (sessionEpochRef.current !== epoch || isDeviceCompromised) {
+      return false;
+    }
     if (isTotpEnabledRef.current && !bypassSecondFactor) {
       pendingPinRef.current = pin;
       setPendingTwoFactor(true);
@@ -418,8 +435,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     pendingPinRef.current = null;
     setPendingTwoFactor(false);
-    await establishNonExtractableSession(pin);
-    return true;
+    return establishNonExtractableSession(pin, epoch);
   };
 
   const isEnUi = () =>
@@ -451,9 +467,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isDeviceCompromised) {
       return { success: false, message: deviceIntegrityReason };
     }
+    const epoch = sessionEpochRef.current;
     const result = await verifyAppPin(pin);
     if (result.success) {
-      const fullyUnlocked = await completePrimaryFactor(pin, isUnlocked);
+      if (sessionEpochRef.current !== epoch || isDeviceCompromised) {
+        return { success: false };
+      }
+      const fullyUnlocked = await completePrimaryFactor(pin, isUnlocked, epoch);
+      if (!fullyUnlocked && sessionEpochRef.current !== epoch) {
+        return { success: false };
+      }
       return { success: true, requiresTwoFactor: !fullyUnlocked };
     }
     return buildPinFailureResult(result);
@@ -469,22 +492,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return false;
     }
 
-    const result = await authenticateWithBiometrics({
-      allowDeviceCredential: isOsCredentialOnlyRef.current,
-      expectedPinLength: pinLengthHintRef.current,
-    });
+    const epoch = sessionEpochRef.current;
+    beginExternalPickerGrace(60_000);
+    let result: Awaited<ReturnType<typeof authenticateWithBiometrics>>;
+    try {
+      result = await authenticateWithBiometrics({
+        allowDeviceCredential: isOsCredentialOnlyRef.current,
+        expectedPinLength: pinLengthHintRef.current,
+      });
+    } finally {
+      externalPickerGraceUntilRef.current = null;
+    }
     if (result.success && result.pin) {
-      await completePrimaryFactor(result.pin, isUnlocked);
-      return true;
+      if (sessionEpochRef.current !== epoch || isDeviceCompromised) {
+        return false;
+      }
+      await completePrimaryFactor(result.pin, isUnlocked, epoch);
+      return sessionEpochRef.current === epoch;
     }
 
     return false;
-  }, [isDeviceCompromised, isBiometricEnabled, lockoutRemainingMs, isUnlocked]);
+  }, [isDeviceCompromised, isBiometricEnabled, lockoutRemainingMs, isUnlocked, beginExternalPickerGrace]);
 
   const verifyTwoFactorAndUnlock = async (
     code: string
   ): Promise<{ success: boolean; usedRecovery?: boolean; message?: string }> => {
-    const res = await verifyStoredTotpOrRecovery(code, pendingPinRef.current || undefined);
+    if (isDeviceCompromised) {
+      pendingPinRef.current = null;
+      setPendingTwoFactor(false);
+      return { success: false, message: deviceIntegrityReason };
+    }
+    const epoch = sessionEpochRef.current;
+    const pendingPin = pendingPinRef.current;
+    if (!pendingPin) {
+      setPendingTwoFactor(false);
+      return {
+        success: false,
+        message: isEnUi()
+          ? 'Verification session expired. Please enter your PIN again.'
+          : '인증 세션이 만료되었습니다. PIN을 다시 입력해 주세요.',
+      };
+    }
+    const res = await verifyStoredTotpOrRecovery(code, pendingPin);
     if (!res.valid) {
       if (res.lockoutMs) {
         const secs = Math.ceil(res.lockoutMs / 1000);
@@ -508,14 +557,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : `2단계 인증 코드 또는 복구 코드가 일치하지 않습니다.${attemptHint}`,
       };
     }
-    const pendingPin = pendingPinRef.current;
     pendingPinRef.current = null;
     setPendingTwoFactor(false);
-    if (pendingPin) {
-      await establishNonExtractableSession(pendingPin);
-    } else {
-      setIsUnlocked(true);
-      emitAuthSessionChanged(true);
+    const established = await establishNonExtractableSession(pendingPin, epoch);
+    if (!established) {
+      return {
+        success: false,
+        message: isEnUi()
+          ? 'Session was locked during verification. Please try again.'
+          : '인증 중 앱이 잠겼습니다. 다시 시도해 주세요.',
+      };
     }
     return { success: true, usedRecovery: res.usedRecovery };
   };
@@ -541,25 +592,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const setupOsCredentialLockWithRecovery = async (): Promise<{ success: boolean; recoveryPin?: string }> => {
+    if (isPinSet && !isUnlocked) {
+      throw new Error('잠금 해제된 상태에서만 보안 잠금을 변경할 수 있습니다.');
+    }
     if (!isBiometricAvailable) return { success: false };
     const binding = await configureVaultHardwareBinding({
       loadLegacyPepperForMigration: true,
     });
     // Generate a strong 16-digit unbiased random internal PIN sealed by AndroidKeyStore
     const randomPin = generateUnbiasedRandomDigits(16);
-    await reEncryptHealthData(randomPin, activeSessionPin || undefined);
-    const sessionSalt = await setAppPin(randomPin, {
+
+    // 1. Enroll OS biometric/credential FIRST before mutating any vault data or pin_meta (H-4)
+    beginExternalPickerGrace(60_000);
+    let enrolled = false;
+    try {
+      enrolled = await enrollBiometrics(randomPin, { allowDeviceCredential: true });
+    } finally {
+      externalPickerGraceUntilRef.current = null;
+    }
+    if (!enrolled) {
+      return { success: false };
+    }
+
+    // 2. Prepare PinMeta and commit ALL encrypted stores + pin_meta atomically in one IndexedDB tx
+    const { meta, sessionSalt } = await preparePinMeta(randomPin, {
       isOsCredentialOnly: true,
       secretMode: 'os_credential',
     });
-    const enrolled = await enrollBiometrics(randomPin, { allowDeviceCredential: true });
-    if (!enrolled) {
-      await reEncryptHealthData(activeSessionPin || undefined, randomPin);
-      if (!activeSessionPin) {
-        await removeAppPin();
+    try {
+      await reEncryptHealthData(randomPin, activeSessionPin || undefined, {
+        pinMetaToCommit: meta,
+      });
+    } catch (err) {
+      if (!isBiometricEnabled) {
+        await disableBiometrics().catch(() => {});
       }
-      return { success: false };
+      throw err;
     }
+    if (isNativeAndroidSecureAuth()) {
+      await SecureAuth.resetPinLockout().catch(() => {});
+    }
+
     await initSessionCryptoKeyFromPin(
       randomPin,
       sessionSalt,
@@ -567,8 +640,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       null,
       binding.hwMode
     );
-    await migratePinRecordsToSessionKey(randomPin);
-    if (binding.hwMode === 'hmac' && binding.legacyPepperHex) {
+    const migration = await migratePinRecordsToSessionKey(randomPin);
+    if (binding.hwMode === 'hmac' && binding.legacyPepperHex && migration.allMigrated) {
       await purgeLegacyHardwarePepper();
     }
     setIsPinSet(true);
@@ -589,8 +662,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return res.success;
   };
 
-  const enableTotp = async (secret: string, recoveryCodes: string[]) => {
-    await enableTotp2FA(secret, recoveryCodes, activeSessionPin || undefined);
+  const enableTotp = async (secret: string, recoveryCodes: string[], initialMatchedStep?: number) => {
+    await enableTotp2FA(secret, recoveryCodes, activeSessionPin || undefined, initialMatchedStep);
     isTotpEnabledRef.current = true;
     setIsTotpEnabled(true);
   };
@@ -648,18 +721,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     pin: string,
     options?: { secretMode?: VaultSecretMode }
   ): Promise<{ biometricSynced: boolean }> => {
+    if (isPinSet && !isUnlocked) {
+      throw new Error('잠금 해제된 상태에서만 PIN을 변경할 수 있습니다.');
+    }
     const nextMode: VaultSecretMode = options?.secretMode || 'pin6';
     const binding = await configureVaultHardwareBinding({
       loadLegacyPepperForMigration: true,
     });
 
-    // 1. Validate & re-encrypt existing vault FIRST (throws on decrypt error before touching pin_meta)
-    await reEncryptHealthData(pin, activeSessionPin || undefined);
-    // 2. Persist updated PinMeta with 600k PBKDF2 + hardware-delegated HMAC binding
-    const sessionSalt = await setAppPin(pin, {
+    // 1. Validate & prepare new PinMeta in memory before mutating storage
+    const { meta, sessionSalt } = await preparePinMeta(pin, {
       isOsCredentialOnly: false,
       secretMode: nextMode,
     });
+    // 2. Atomically re-encrypt all stores AND commit updated pin_meta in one multi-store transaction (H-4)
+    await reEncryptHealthData(pin, activeSessionPin || undefined, {
+      pinMetaToCommit: meta,
+    });
+    if (isNativeAndroidSecureAuth()) {
+      await SecureAuth.resetPinLockout().catch(() => {});
+    }
     isOsCredentialOnlyRef.current = false;
     pinLengthHintRef.current = pin.length;
     await initSessionCryptoKeyFromPin(
@@ -669,8 +750,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       null,
       binding.hwMode
     );
-    await migratePinRecordsToSessionKey(pin);
-    if (binding.hwMode === 'hmac' && binding.legacyPepperHex) {
+    const migration = await migratePinRecordsToSessionKey(pin);
+    if (binding.hwMode === 'hmac' && binding.legacyPepperHex && migration.allMigrated) {
       await purgeLegacyHardwarePepper();
     }
     let biometricSynced = true;
@@ -699,8 +780,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isPinSet && !isUnlocked) {
       throw new Error('잠금 해제된 상태에서만 PIN을 변경하거나 해제할 수 있습니다.');
     }
-    await reEncryptHealthData(undefined, activeSessionPin || undefined);
-    await removeAppPin();
+    await reEncryptHealthData(undefined, activeSessionPin || undefined, {
+      pinMetaToCommit: null,
+    });
+    if (isNativeAndroidSecureAuth()) {
+      await SecureAuth.resetPinLockout().catch(() => {});
+    }
     await disableBiometrics();
     await disableTotp2FA();
     clearSessionCryptoKey();
