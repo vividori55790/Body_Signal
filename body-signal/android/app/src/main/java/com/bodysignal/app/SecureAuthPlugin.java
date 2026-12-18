@@ -213,6 +213,11 @@ public class SecureAuthPlugin extends Plugin {
         }
     }
 
+    private boolean isOsScreenLockConfigured() {
+        KeyguardManager km = (KeyguardManager) getContext().getSystemService(Context.KEYGUARD_SERVICE);
+        return km != null && km.isDeviceSecure();
+    }
+
     private SecretKey generateHardwareWrapKey(String alias, boolean tryStrongBox, boolean[] strongBoxOut) throws Exception {
         KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
         keyStore.load(null);
@@ -221,10 +226,13 @@ public class SecureAuthPlugin extends Plugin {
             return ((KeyStore.SecretKeyEntry) keyStore.getEntry(alias, null)).getSecretKey();
         }
 
+        // Android 12+ KeyStore2 requires an OS screen lock (User ECDH super-key) for setUnlockedDeviceRequired(true).
+        boolean useUnlockedRequired = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && isOsScreenLockConfigured();
+
         if (tryStrongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 KeyGenerator sbGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);
-                KeyGenParameterSpec sbSpec = new KeyGenParameterSpec.Builder(
+                KeyGenParameterSpec.Builder sbBuilder = new KeyGenParameterSpec.Builder(
                     alias,
                     KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
                 )
@@ -232,10 +240,11 @@ public class SecureAuthPlugin extends Plugin {
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256)
                     .setUserAuthenticationRequired(false)
-                    .setUnlockedDeviceRequired(true)
-                    .setIsStrongBoxBacked(true)
-                    .build();
-                sbGen.init(sbSpec);
+                    .setIsStrongBoxBacked(true);
+                if (useUnlockedRequired) {
+                    sbBuilder.setUnlockedDeviceRequired(true);
+                }
+                sbGen.init(sbBuilder.build());
                 SecretKey key = sbGen.generateKey();
                 if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = true;
                 return key;
@@ -246,24 +255,47 @@ public class SecureAuthPlugin extends Plugin {
             }
         }
 
-        KeyGenerator keyGenerator = KeyGenerator.getInstance(
-            KeyProperties.KEY_ALGORITHM_AES,
-            ANDROID_KEYSTORE
-        );
-        KeyGenParameterSpec.Builder builder = new KeyGenParameterSpec.Builder(
-            alias,
-            KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .setUserAuthenticationRequired(false);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            builder.setUnlockedDeviceRequired(true);
+        try {
+            KeyGenerator keyGenerator = KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_AES,
+                ANDROID_KEYSTORE
+            );
+            KeyGenParameterSpec.Builder builder = new KeyGenParameterSpec.Builder(
+                alias,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setUserAuthenticationRequired(false);
+            if (useUnlockedRequired) {
+                builder.setUnlockedDeviceRequired(true);
+            }
+            keyGenerator.init(builder.build());
+            if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = false;
+            return keyGenerator.generateKey();
+        } catch (RuntimeException ex) {
+            if (!useUnlockedRequired) {
+                throw ex;
+            }
+            // Retry inside AndroidKeyStore without unlocked-device super-key if OEM KeyStore2 super-key is unavailable
+            KeyGenerator fallbackGen = KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_AES,
+                ANDROID_KEYSTORE
+            );
+            KeyGenParameterSpec fallbackSpec = new KeyGenParameterSpec.Builder(
+                alias,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setUserAuthenticationRequired(false)
+                .build();
+            fallbackGen.init(fallbackSpec);
+            if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = false;
+            return fallbackGen.generateKey();
         }
-        keyGenerator.init(builder.build());
-        if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = false;
-        return keyGenerator.generateKey();
     }
 
     private SecretKey getOrCreateDeviceWrapKey() throws Exception {
@@ -290,23 +322,26 @@ public class SecureAuthPlugin extends Plugin {
             return ((KeyStore.SecretKeyEntry) keyStore.getEntry(VAULT_HMAC_KEY_ALIAS, null)).getSecretKey();
         }
 
+        boolean useUnlockedRequired = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && isOsScreenLockConfigured();
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 KeyGenerator sbGen = KeyGenerator.getInstance(
                     KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
                     ANDROID_KEYSTORE
                 );
-                KeyGenParameterSpec sbSpec = new KeyGenParameterSpec.Builder(
+                KeyGenParameterSpec.Builder sbBuilder = new KeyGenParameterSpec.Builder(
                     VAULT_HMAC_KEY_ALIAS,
                     KeyProperties.PURPOSE_SIGN
                 )
                     .setDigests(KeyProperties.DIGEST_SHA256)
                     .setKeySize(256)
                     .setUserAuthenticationRequired(false)
-                    .setUnlockedDeviceRequired(true)
-                    .setIsStrongBoxBacked(true)
-                    .build();
-                sbGen.init(sbSpec);
+                    .setIsStrongBoxBacked(true);
+                if (useUnlockedRequired) {
+                    sbBuilder.setUnlockedDeviceRequired(true);
+                }
+                sbGen.init(sbBuilder.build());
                 SecretKey key = sbGen.generateKey();
                 getPrefs().edit().putBoolean(PREF_VAULT_HMAC_STRONGBOX, true).apply();
                 if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = true;
@@ -318,25 +353,48 @@ public class SecureAuthPlugin extends Plugin {
             }
         }
 
-        KeyGenerator keyGenerator = KeyGenerator.getInstance(
-            KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
-            ANDROID_KEYSTORE
-        );
-        KeyGenParameterSpec.Builder builder = new KeyGenParameterSpec.Builder(
-            VAULT_HMAC_KEY_ALIAS,
-            KeyProperties.PURPOSE_SIGN
-        )
-            .setDigests(KeyProperties.DIGEST_SHA256)
-            .setKeySize(256)
-            .setUserAuthenticationRequired(false);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            builder.setUnlockedDeviceRequired(true);
+        try {
+            KeyGenerator keyGenerator = KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
+                ANDROID_KEYSTORE
+            );
+            KeyGenParameterSpec.Builder builder = new KeyGenParameterSpec.Builder(
+                VAULT_HMAC_KEY_ALIAS,
+                KeyProperties.PURPOSE_SIGN
+            )
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setKeySize(256)
+                .setUserAuthenticationRequired(false);
+            if (useUnlockedRequired) {
+                builder.setUnlockedDeviceRequired(true);
+            }
+            keyGenerator.init(builder.build());
+            SecretKey key = keyGenerator.generateKey();
+            getPrefs().edit().putBoolean(PREF_VAULT_HMAC_STRONGBOX, false).apply();
+            if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = false;
+            return key;
+        } catch (RuntimeException ex) {
+            if (!useUnlockedRequired) {
+                throw ex;
+            }
+            KeyGenerator fallbackGen = KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
+                ANDROID_KEYSTORE
+            );
+            KeyGenParameterSpec fallbackSpec = new KeyGenParameterSpec.Builder(
+                VAULT_HMAC_KEY_ALIAS,
+                KeyProperties.PURPOSE_SIGN
+            )
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setKeySize(256)
+                .setUserAuthenticationRequired(false)
+                .build();
+            fallbackGen.init(fallbackSpec);
+            SecretKey key = fallbackGen.generateKey();
+            getPrefs().edit().putBoolean(PREF_VAULT_HMAC_STRONGBOX, false).apply();
+            if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = false;
+            return key;
         }
-        keyGenerator.init(builder.build());
-        SecretKey key = keyGenerator.generateKey();
-        getPrefs().edit().putBoolean(PREF_VAULT_HMAC_STRONGBOX, false).apply();
-        if (strongBoxOut != null && strongBoxOut.length > 0) strongBoxOut[0] = false;
-        return key;
     }
 
     private static byte[] decodeHexStrict(String hex) {

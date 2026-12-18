@@ -186,6 +186,18 @@ const checks = [
       assert.match(secureAuthJava, /public void deriveVaultHmacHex/);
       assert.match(secureAuthJava, /public void getLegacyVaultPepperHexIfPresent/);
       assert.match(secureAuthJava, /public void clearLegacyVaultPepper/);
+
+      const enShort = readRepo('fastlane/metadata/android/en-US/short_description.txt').trim();
+      const koShort = readRepo('fastlane/metadata/android/ko-KR/short_description.txt').trim();
+      assert.ok(enShort.length <= 80, `en-US short_description exceeds 80 chars (${enShort.length})`);
+      assert.ok(koShort.length <= 80, `ko-KR short_description exceeds 80 chars (${koShort.length})`);
+      assert.doesNotMatch(enShort, /briefing/i);
+      assert.doesNotMatch(koShort, /브리핑/);
+      assert.equal(
+        fs.existsSync(path.join(REPO_ROOT, 'fastlane/metadata/android/en-US/images/phoneScreenshots/01-dashboard.png')),
+        true,
+        'Fastlane phoneScreenshots must exist for F-Droid listing'
+      );
     },
   },
 ];

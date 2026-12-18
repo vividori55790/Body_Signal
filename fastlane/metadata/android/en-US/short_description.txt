@@ -1,1 +1,1 @@
-Private encrypted symptom tracker, medical briefing & claim vault
+Private encrypted symptom, pain & medication vault (100% offline)

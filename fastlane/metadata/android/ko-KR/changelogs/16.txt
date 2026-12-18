@@ -1,0 +1,4 @@
+v3.0.2
+- F-Droid 준비: 루팅·커스텀 ROM(test-keys) 즉시 강제 종료를 고위험 경고 및 명시적 위험 동의 진입으로 개선하여 백업 구출권 확보(런타임 후킹·디버거 차단은 유지)
+- Android 계측 테스트로 AndroidKeyStore HmacSHA256 비추출성 및 SecureCapacitorWebView OS 하드닝 실기기/AVD 실증 완료
+- F-Droid 심사용 Fastlane 메타데이터·스크린샷 7종·체인지로그 정비

@@ -137,7 +137,11 @@ public class MainActivity extends BridgeActivity {
 
     private void enforceDeviceIntegrity() {
         SecurityCheck.Result integrity = SecurityCheck.assessDevice(this);
-        if (!integrity.secure && !securityBlocked) {
+        // Hard-block active runtime tampering (Frida/Xposed hooking, attached debugger, debuggable release).
+        // Rooted / custom ROM (test-keys) environments are handed to the in-app high-risk warning & explicit opt-in flow (D-01)
+        // so custom ROM users and F-Droid reviewers can acknowledge the risk and export encrypted backups.
+        boolean hardThreat = !integrity.secure && (integrity.hooked || integrity.debuggerAttached);
+        if (hardThreat && !securityBlocked) {
             securityBlocked = true;
             if (getBridge() != null && getBridge().getWebView() != null) {
                 getBridge().getWebView().stopLoading();

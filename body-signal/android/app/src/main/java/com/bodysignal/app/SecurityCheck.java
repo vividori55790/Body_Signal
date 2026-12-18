@@ -94,8 +94,8 @@ public final class SecurityCheck {
                 hooked,
                 debugger,
                 isKo
-                    ? "루팅(Rooting) 또는 비공식(test-keys) 빌드가 감지되어 실행이 차단되었습니다."
-                    : "Rooted environment or unofficial test-keys ROM detected. Launch blocked."
+                    ? "루팅(Rooting) 또는 커스텀 ROM(test-keys) 환경이 감지되었습니다."
+                    : "Rooted environment or custom ROM (test-keys) detected."
             );
         }
         if (hooked) {

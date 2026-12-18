@@ -46,7 +46,9 @@ interface AuthContextValue {
   isUnlocked: boolean;
   isPinSet: boolean;
   isDeviceCompromised: boolean;
+  isIntegrityHardBlocked: boolean;
   deviceIntegrityReason: string;
+  acknowledgeIntegrityRisk: () => void;
   pinLengthHint: number;
   secretMode: VaultSecretMode;
   isHardwareBound: boolean;
@@ -101,6 +103,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [isPinSet, setIsPinSet] = useState(false);
   const [isDeviceCompromised, setIsDeviceCompromised] = useState(false);
+  const [isIntegrityHardBlocked, setIsIntegrityHardBlocked] = useState(false);
   const [deviceIntegrityReason, setDeviceIntegrityReason] = useState('');
   const [pinLengthHint, setPinLengthHint] = useState(FIXED_PIN_LENGTH);
   const [secretMode, setSecretMode] = useState<VaultSecretMode>('pin6');
@@ -123,6 +126,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isOsCredentialOnlyRef = useRef<boolean>(false);
   const pinLengthHintRef = useRef<number>(FIXED_PIN_LENGTH);
   const pendingPinRef = useRef<string | null>(null);
+  const integrityRiskAcceptedRef = useRef<boolean>(false);
 
   const purgeLockedSessionMemory = useCallback(() => {
     clearSessionCryptoKey();
@@ -166,10 +170,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await SecureAuth.checkDeviceIntegrity();
       if (!res || res.secure !== true) {
-        purgeLockedSessionMemory();
+        const hardBlock = Boolean(!res || res.hooked || res.debuggerAttached);
+        if (hardBlock) {
+          purgeLockedSessionMemory();
+          setIsIntegrityHardBlocked(true);
+          setIsDeviceCompromised(true);
+          setDeviceIntegrityReason(
+            res?.reason || '런타임 후킹 또는 디버거 변조가 감지되어 앱 실행이 차단되었습니다.'
+          );
+          return false;
+        }
+        // Rooted / custom ROM (test-keys) without active hooking/debugger:
+        // allow explicit in-session user risk acknowledgment (D-01) so users can access/export backups.
+        if (integrityRiskAcceptedRef.current) {
+          return true;
+        }
+        setIsIntegrityHardBlocked(false);
         setIsDeviceCompromised(true);
         setDeviceIntegrityReason(
-          res?.reason || '루팅 또는 보안 변조가 감지되어 앱을 실행할 수 없습니다.'
+          res.reason || '루팅 또는 커스텀 ROM(test-keys) 환경이 감지되었습니다.'
         );
         return false;
       }
@@ -177,6 +196,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // Strictly Fail-Closed if native integrity bridge throws or is tampered with on Android
       purgeLockedSessionMemory();
+      setIsIntegrityHardBlocked(true);
       setIsDeviceCompromised(true);
       setDeviceIntegrityReason(
         '보안 무결성 검증 브리지 오류가 발생하여 앱 실행을 차단했습니다.'
@@ -184,6 +204,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return false;
     }
   }, [purgeLockedSessionMemory]);
+
+  const acknowledgeIntegrityRisk = useCallback(() => {
+    if (isIntegrityHardBlocked) return;
+    integrityRiskAcceptedRef.current = true;
+    setIsDeviceCompromised(false);
+    setDeviceIntegrityReason('');
+    if (!isPinSetRef.current) {
+      setIsUnlocked(true);
+      emitAuthSessionChanged(true);
+    }
+  }, [isIntegrityHardBlocked]);
 
   useEffect(() => {
     let mounted = true;
@@ -730,7 +761,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isUnlocked,
         isPinSet,
         isDeviceCompromised,
+        isIntegrityHardBlocked,
         deviceIntegrityReason,
+        acknowledgeIntegrityRisk,
         pinLengthHint,
         secretMode,
         isHardwareBound,

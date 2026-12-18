@@ -43,7 +43,9 @@ const AppContent: React.FC = () => {
     isUnlocked,
     isPinSet,
     isDeviceCompromised,
+    isIntegrityHardBlocked,
     deviceIntegrityReason,
+    acknowledgeIntegrityRisk,
     isBiometricAvailable,
     isBiometricEnabled,
     setupNewPin,
@@ -106,19 +108,40 @@ const AppContent: React.FC = () => {
               !
             </div>
             <h1 className="text-fluid-title font-bold text-rose-300">
-              {isEn ? 'Security Integrity Check Failed' : '보안 환경 검증 실패'}
+              {isIntegrityHardBlocked
+                ? isEn
+                  ? 'Security Integrity Check Failed'
+                  : '보안 환경 검증 실패'
+                : isEn
+                  ? 'Unverified OS / Rooted Environment'
+                  : '비공식 OS / 루팅 환경 경고'}
             </h1>
             <p className="text-fluid-meta leading-relaxed text-slate-200">
               {deviceIntegrityReason ||
                 (isEn
-                  ? 'Rooted, hooked, or tampered environment detected. App launch is blocked.'
-                  : '루팅 또는 변조된 환경이 감지되어 앱 실행이 차단되었습니다.')}
+                  ? 'Rooted, custom ROM, or tampered environment detected.'
+                  : '루팅 또는 커스텀 ROM 환경이 감지되었습니다.')}
             </p>
             <p className="text-fluid-meta text-slate-400">
-              {isEn
-                ? 'To protect sensitive medical records, Body Signal only runs on unmodified, non-rooted devices.'
-                : '민감한 의료 기록 보호를 위해 순정(비루팅) 환경에서만 실행할 수 있습니다.'}
+              {isIntegrityHardBlocked
+                ? isEn
+                  ? 'Active runtime hooking or debugger attachment is blocked to protect sensitive health records.'
+                  : '민감한 건강 기록 보호를 위해 런타임 후킹 또는 디버거가 연결된 환경에서는 실행할 수 없습니다.'
+                : isEn
+                  ? 'OS sandbox and hardware KeyStore guarantees are weaker on rooted or test-keys custom ROMs. Keep an encrypted age backup before proceeding.'
+                  : '루팅 또는 test-keys 커스텀 ROM 환경에서는 OS 샌드박스·하드웨어 키스토어 보호 수준이 약화될 수 있습니다. 암호화(age) 백업을 별도 보관한 뒤 위험을 인지하고 계속 진행하세요.'}
             </p>
+            {!isIntegrityHardBlocked && (
+              <button
+                type="button"
+                onClick={acknowledgeIntegrityRisk}
+                className="w-full min-h-[2.85rem] rounded-2xl bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white font-bold text-xs transition px-4"
+              >
+                {isEn
+                  ? 'I Understand the Risk — Continue Locally'
+                  : '보안 위험을 이해했으며 계속 진행'}
+              </button>
+            )}
           </div>
         </main>
       </>

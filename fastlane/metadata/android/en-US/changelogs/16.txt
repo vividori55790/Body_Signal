@@ -1,0 +1,4 @@
+v3.0.2
+- F-Droid readiness: Replaced hard exit on rooted/test-keys custom ROMs with a high-risk warning and explicit session opt-in so custom ROM users can access and export encrypted backups (active Frida/Xposed hooking and debugger attachment remain blocked)
+- Verified AndroidKeyStore HmacSHA256 non-extractability and hardened WebView end-to-end via Android instrumentation tests
+- Updated Fastlane store metadata, screenshots, and changelogs for F-Droid compliance
