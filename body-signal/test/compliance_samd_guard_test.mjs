@@ -175,6 +175,7 @@ const checks = [
 
       const manifest = readApp('android/app/src/main/AndroidManifest.xml');
       assert.match(manifest, /android:allowAudioPlaybackCapture="false"/);
+      assert.match(manifest, /android:taskAffinity=""/);
       assert.match(manifest, /LocalNotificationRestoreReceiver"[\s\S]*?tools:node="remove"/);
       assert.match(manifest, /LocalNotificationsAssetProvider"[\s\S]*?tools:node="remove"/);
 

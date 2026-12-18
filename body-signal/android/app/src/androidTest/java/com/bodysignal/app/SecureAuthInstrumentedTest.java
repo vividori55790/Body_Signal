@@ -236,6 +236,16 @@ public class SecureAuthInstrumentedTest {
             SecretKey realKey = ((KeyStore.SecretKeyEntry) ks.getEntry("bignal_vault_hmac_key", null)).getSecretKey();
             assertNull("bignal_vault_hmac_key secret bytes must be non-extractable (null)", realKey.getEncoded());
             assertFalse("Legacy vault_pepper_ct must not exist in SharedPreferences", prefs.contains("vault_pepper_ct"));
+
+            // Also verify KeyInfo reports valid KeyStore residency even when OS screen lock is configured
+            javax.crypto.SecretKeyFactory factory = javax.crypto.SecretKeyFactory.getInstance(
+                realKey.getAlgorithm(),
+                ANDROID_KEYSTORE
+            );
+            android.security.keystore.KeyInfo keyInfo =
+                (android.security.keystore.KeyInfo) factory.getKeySpec(realKey, android.security.keystore.KeyInfo.class);
+            assertNotNull("AndroidKeyStore KeyInfo must be retrievable", keyInfo);
+            assertEquals("bignal_vault_hmac_key", keyInfo.getKeystoreAlias());
         }
     }
 
