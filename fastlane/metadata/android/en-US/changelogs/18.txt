@@ -1,0 +1,4 @@
+v3.0.4
+- Security hardening: added android:taskAffinity="" on MainActivity to defend against StrandHogg task hijacking on Android 7-9, and verified KeyInfo under OS PIN lock (setUnlockedDeviceRequired=true).
+- Transparency: added SECURITY.md threat model & reporting policy, plus AI-assisted development & independent audit boundary disclosures in README.md and in-app Disclaimer.
+- Added fast-check property-based fuzzing suite (1,460+ checks).

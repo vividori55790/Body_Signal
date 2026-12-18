@@ -1,5 +1,7 @@
 # Security Policy & Threat Model (`Body Signal` / `com.bodysignal.app`)
 
+> **Development & Audit Transparency:** Body Signal is built and verified by a solo developer with AI tool assistance (the Android APK itself is 100% offline with zero external AI or cloud network traffic at runtime). While hardened via automated SAST/binary scans, property-based fuzzing, and live Android 14 instrumentation tests, **it has not undergone an independent third-party human security audit**.
+
 ## 1. Security Architecture & Trust Boundary
 
 Body Signal is a **100% local-first, zero-network personal health record (PHR) vault** (GPL-3.0-only). It is designed so that health records, medication logs, and diagnostic receipts never leave the user's device unless the user explicitly exports an encrypted backup (`age-encryption.org/v1`) or plaintext CSV.

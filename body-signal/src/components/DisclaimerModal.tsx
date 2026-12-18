@@ -460,6 +460,22 @@ export const DisclaimerModal: React.FC<DisclaimerModalProps> = ({
           </p>
         </div>
 
+        <div className="surface-card-default rounded-2xl p-4 space-y-1.5">
+          <div className="flex items-center gap-2 text-fluid-body font-extrabold text-slate-800 dark:text-slate-100">
+            <ShieldCheck size={16} className="shrink-0 text-semantic-accent" />
+            <span>
+              {isEn
+                ? '5. AI-Assisted Development & Security Limits'
+                : '5. AI 활용 개발 및 보안 한계 고지'}
+            </span>
+          </div>
+          <p className="text-fluid-meta leading-relaxed text-slate-600 dark:text-slate-300">
+            {isEn
+              ? 'This open-source app is built and verified by a solo developer with AI tool assistance (the Android app itself never communicates with external AI servers at runtime). While zero-network OS locks, on-device encryption, and automated security checks are applied, it has not undergone an independent third-party security audit and cannot guarantee absolute immunity against rooted devices, OS compromise, or physical threats.'
+              : '본 앱은 1인 개발자가 AI 도구의 보조를 받아 설계·개발·검증한 오픈소스 프로젝트입니다(앱 실행 중 외부 AI 서버와 통신하지 않습니다). 무네트워크 권한 잠금과 기기 내 암호화·자동 보안 검증을 적용했으나 독립 제3자 보안 기관의 감사는 받지 않았으며, 루팅 기기·OS 침해·기기 분실 등 모든 환경에서의 절대적 안전을 보장할 수 없습니다.'}
+          </p>
+        </div>
+
         {mode === 'view' && formattedDate && (
           <div className="surface-card-default rounded-xl border-semantic-accent bg-semantic-accent-soft px-3.5 py-2.5 flex items-center gap-2 text-fluid-meta font-bold text-semantic-accent">
             <ShieldCheck size={15} className="shrink-0" />

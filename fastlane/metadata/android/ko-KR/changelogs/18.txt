@@ -1,0 +1,4 @@
+v3.0.4
+- 보안 보강: Android 7-9(minSdk 24) StrandHogg 태스크 하이재킹 방어용 android:taskAffinity="" 적용 및 OS 잠금화면 PIN 활성 상태 KeyInfo 검증 추가.
+- 투명성 고지: SECURITY.md 위협 모델·취약점 제보 정책 작성, README.md 및 앱 내 면책조항에 AI 활용 개발·무네트워크 런타임 구분·제3자 감사 미실시 고지 추가.
+- fast-check 속성 기반 보안 퍼징(1,460+회) 영구 회귀 게이트 편입.

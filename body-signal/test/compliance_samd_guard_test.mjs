@@ -230,6 +230,14 @@ const checks = [
 
       const ageVaultTs = readApp('src/utils/ageVault.ts');
       assert.match(ageVaultTs, /export function assertSafeAgeScryptWorkFactor/);
+
+      const disclaimerSrc = readApp('src/components/DisclaimerModal.tsx');
+      assert.match(disclaimerSrc, /AI-Assisted Development & Security Limits/);
+      assert.match(disclaimerSrc, /AI 활용 개발 및 보안 한계 고지/);
+      const readmeSrc = readRepo('README.md');
+      assert.match(readmeSrc, /AI-Assisted Development & Security Transparency/);
+      const securityMd = readRepo('SECURITY.md');
+      assert.match(securityMd, /Development & Audit Transparency/);
     },
   },
 ];
