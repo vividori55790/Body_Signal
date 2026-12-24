@@ -34,7 +34,30 @@ No user-space mobile application can defend against a compromised operating syst
 
 ---
 
-## 3. Reproducible Security Verification Gates
+## 3. Maximizing Security with Hardware TEE & OS Isolation (User Recommendations)
+
+Because Body Signal operates as a user-space WebView/Capacitor application, combining its built-in defenses with **your device's own hardware TEE and OS isolation features** is strongly recommended for high-sensitivity personal health records:
+
+1. **Keep Bootloader Locked & Enable OS Screen Lock (Required for Hardware TEE/StrongBox):** Body Signal delegates vault key derivation (`HmacSHA256`) to `AndroidKeyStore` with `setUnlockedDeviceRequired(true)` (Android 12+). Enabling a strong OS PIN/password/biometric lock on a non-rooted, locked-bootloader device ensures key material remains bound to hardware TEE/StrongBox (KeyMint) and refuses operations while the device is locked.
+2. **Isolate the App Inside an OS-Level TEE / Profile Container:**
+   - **Samsung Knox Secure Folder** (hardware TEE/Knox-backed isolated storage & separate workspace)
+   - **Android 15+ Private Space** (separate OS user profile with independent lock credential and encryption key)
+   - **Android Work Profile** (e.g. Shelter / Insular) for app/storage compartmentalization
+   - **Hardened Android OS (e.g. GrapheneOS)** on Pixel devices with Titan M2 StrongBox, per-app exploit protections, and hardened memory allocator
+3. **Use a Trusted Offline Keyboard (IME) & Keep Periodic `age` Backups:** Even though Body Signal sets `IME_FLAG_NO_PERSONALIZED_LEARNING`, keyboard compliance is controlled by the IME vendor. Prefer an offline open-source keyboard and keep passphrase-encrypted `age-encryption.org/v1` backups stored safely off-device.
+
+---
+
+## 4. Security Verification Methodology & Reproducible Gates
+
+Security controls in Body Signal are verified across 4 reproducible layers (all AI-assisted and developer-executed; **no independent third-party human security audit has been performed**):
+
+| Layer | Method / Tooling | Scope Verified |
+| :--- | :--- | :--- |
+| **Static & Architecture Audit** | OWASP MASVS v2.1 checklist, `Semgrep`, `mobsfscan`, `compliance_samd_guard_test.mjs` | Zero-network manifest lock, WebView/Intent/Manifest hardening, anti-tamper & SaMD invariants |
+| **APK Binary Inspection** | `Androguard` bytecode & DEX/Manifest audit | Compiled release APK permissions, exported components, cleartext/WebView/KeyStore flags |
+| **Cryptographic & Parser Fuzzing** | `Vitest` (`securityBaseline.test.ts`, `securityFuzz.test.ts` via `fast-check`, 1,460+ randomized trials) | AES-GCM AAD binding, prototype-pollution sanitizer, CSV injection, `age` scrypt work-factor cap |
+| **Live Android 14 OS Instrumentation** | `:app:connectedDebugAndroidTest` on `release-keys` Android 14 AVD (8/8 tests) | Non-extractable `KeyMint` `HmacSHA256`, `setUnlockedDeviceRequired(true)` locked vs unlocked behavior, `FLAG_SECURE`, Tapjacking drop, `allowFileAccess=false`, zero-network `gids=[]` |
 
 Contributors and independent reviewers can reproduce all automated security checks locally:
 
@@ -55,7 +78,7 @@ cd body-signal/android
 
 ---
 
-## 4. Reporting a Vulnerability
+## 5. Reporting a Vulnerability
 
 - **Supported Versions:** Only the latest `3.0.x` release is actively maintained with security patches.
 - **How to Report:** Please report suspected security vulnerabilities privately via **GitHub Security Advisories** (`https://github.com/vividori55790/Body_Signal/security/advisories/new`) rather than opening a public issue.

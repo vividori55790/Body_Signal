@@ -1361,8 +1361,8 @@ export const SettingsPage: React.FC = () => {
                   {isNativeAndroid
                     ? isHardwareBound
                       ? isEn
-                        ? `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore Hardware Pepper · Zero INTERNET permission`
-                        : `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore 하드웨어 페퍼 · INTERNET 권한 0개`
+                        ? `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore HmacSHA256 (TEE/StrongBox) · Zero INTERNET permission`
+                        : `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore HmacSHA256 (TEE/StrongBox) · INTERNET 권한 0개`
                       : isEn
                       ? `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · Zero INTERNET permission`
                       : `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · INTERNET 권한 0개`
@@ -1375,6 +1375,43 @@ export const SettingsPage: React.FC = () => {
                 {isHardwareBound ? (isEn ? 'TEE/StrongBox' : '하드웨어 결합') : isEn ? 'Software KDF' : '소프트웨어 KDF'}
               </span>
             </div>
+          </SurfaceCard>
+
+          <SurfaceCard variant="default" padding="sm" className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <ShieldCheck size={16} className="text-semantic-accent shrink-0" />
+              <span className="text-fluid-body font-extrabold text-slate-800 dark:text-slate-100">
+                {isEn
+                  ? 'Security Verification & Hardware TEE Guide'
+                  : '보안 검증 방식 · 하드웨어 TEE 극대화 안내'}
+              </span>
+            </div>
+            <ul className="space-y-1.5 text-fluid-meta leading-relaxed text-slate-600 dark:text-slate-300 list-disc pl-4">
+              <li>
+                <strong className="text-slate-800 dark:text-slate-100">
+                  {isEn ? 'AI-Assisted Build & Verification: ' : 'AI 활용 개발·검증: '}
+                </strong>
+                {isEn
+                  ? 'Built and verified by a solo developer with AI tool assistance. The Android APK runs 100% offline with zero external AI or cloud traffic.'
+                  : '1인 개발자가 AI 도구의 보조를 받아 설계·구현·검증했습니다. Android APK 실행 중 외부 AI·클라우드 통신은 0건입니다.'}
+              </li>
+              <li>
+                <strong className="text-slate-800 dark:text-slate-100">
+                  {isEn ? 'How Security Was Verified: ' : '보안 검증 방식 및 범위: '}
+                </strong>
+                {isEn
+                  ? 'OWASP MASVS v2.1 checks, Semgrep · mobsfscan · Androguard binary scans, fast-check fuzzing, and live Android 14 KeyMint/WebView tests. No independent third-party human audit.'
+                  : 'OWASP MASVS v2.1 점검, Semgrep·mobsfscan·Androguard 바이너리 감사, fast-check 퍼징, Android 14 KeyMint·WebView 실증 테스트 수행. 독립 제3자 전문 보안 감사는 미실시.'}
+              </li>
+              <li>
+                <strong className="text-slate-800 dark:text-slate-100">
+                  {isEn ? 'Maximize Security via Device TEE & OS Isolation: ' : '사용자 TEE·OS 격리 솔루션 권장: '}
+                </strong>
+                {isEn
+                  ? 'Keep your bootloader locked and OS lock screen enabled (activates TEE/StrongBox AndroidKeyStore), use a trusted offline keyboard, and run this app inside Samsung Knox Secure Folder, Android 15+ Private Space, a Work Profile, or GrapheneOS for maximum isolation.'
+                  : '부트로더 잠금과 OS 화면 잠금(TEE/StrongBox AndroidKeyStore 보호 활성)을 유지하고 오프라인 키보드를 사용하세요. 삼성 Knox 보안 폴더, Android 15+ 비공개 공간, 업무 프로필 또는 GrapheneOS 같은 OS 수준 TEE 격리 환경과 병행하면 보안을 극대화할 수 있습니다.'}
+              </li>
+            </ul>
           </SurfaceCard>
 
           <SurfaceCard variant="default" padding="sm" className="flex flex-wrap items-center justify-between gap-2">
@@ -2359,7 +2396,7 @@ export const SettingsPage: React.FC = () => {
         <div>
           <span className="ui-pill min-h-[1.75rem] text-slate-500 dark:text-slate-400">
             <Shield size={12} className="text-semantic-accent" />
-            Body Signal Mobile v3.0.4 (Encrypted)
+            Body Signal Mobile v3.0.5 (Encrypted)
           </span>
         </div>
       </div>

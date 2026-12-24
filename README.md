@@ -4,7 +4,7 @@
   <p><strong>Offline-first, hardware-hardened personal pain, symptom &amp; encrypted medical record vault for Android and the Web.</strong></p>
   <p>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-0d9488.svg" alt="License: GPL-3.0-only" /></a>
-    <a href="./fastlane/metadata/android/en-US/changelogs/18.txt"><img src="https://img.shields.io/badge/Version-v3.0.4-0f172a.svg" alt="Version v3.0.4" /></a>
+    <a href="./fastlane/metadata/android/en-US/changelogs/19.txt"><img src="https://img.shields.io/badge/Version-v3.0.5-0f172a.svg" alt="Version v3.0.5" /></a>
     <a href="#installation"><img src="https://img.shields.io/badge/Platform-Android%20%7C%20Web%20PWA-14b8a6.svg" alt="Platform: Android | Web PWA" /></a>
     <a href="#bilingual-support"><img src="https://img.shields.io/badge/Languages-English%20%7C%20%ED%95%9C%EA%B5%AD%EC%96%B4-334155.svg" alt="Languages: English | 한국어" /></a>
   </p>
@@ -158,10 +158,11 @@ cd android
 
 ---
 
-## AI-Assisted Development & Security Transparency
+## AI-Assisted Development, Security Verification & TEE Guidance
 
-- **Development Disclosure**: Body Signal is an open-source solo-developer project built and verified with the assistance of AI coding and security-audit tools. **AI is used strictly during development and verification — the Android APK never communicates with external AI servers at runtime** (`INTERNET` permission is stripped from the merged Android manifest).
-- **Security Verification & Limits**: This codebase passes automated static/dynamic checks (Semgrep, `mobsfscan`, Androguard binary inspection, `fast-check` property-based fuzzing, and live Android 14 KeyMint/WebView instrumentation tests), **but has not undergone an independent third-party human security audit**.
+- **Development & Verification Disclosure**: Body Signal is an open-source solo-developer project built and verified with the assistance of AI coding and security-audit tools. **AI is used strictly during development and verification — the Android APK never communicates with external AI servers at runtime** (`INTERNET` permission is stripped from the merged Android manifest).
+- **How Security Was Verified & Audit Boundary**: The codebase is verified against **OWASP MASVS v2.1** using automated static/dynamic checks (`Semgrep`, `mobsfscan`, `Androguard` APK binary inspection, `fast-check` property-based fuzzing, and live Android 14 `KeyMint`/WebView instrumentation tests), **but has not undergone an independent third-party human security audit**.
+- **Maximizing Security with Your Device's Hardware TEE & OS Isolation**: No user-space app alone can defeat a rooted or compromised OS. Keep your bootloader locked and enable an OS lock screen (PIN/biometric) so hardware TEE/StrongBox `AndroidKeyStore` (`setUnlockedDeviceRequired`) is active; use a trusted offline keyboard; and for maximum isolation of sensitive health records, run Body Signal inside an OS-level hardware/profile container such as **Samsung Knox Secure Folder**, **Android 15+ Private Space**, a **Work Profile**, or a hardened OS (**GrapheneOS** on Pixel Titan M2 StrongBox).
 - **Threat Model & Vulnerability Reporting**: For exact defense guarantees, architectural limits (rooted/compromised OS, V8 JS heap retention, OEM keyboards, plaintext CSV exports), and private vulnerability reporting, see [`SECURITY.md`](./SECURITY.md).
 
 ---

@@ -1,0 +1,2 @@
+v3.0.5
+- Added AI-assisted development & verification disclosures, security verification methodology (OWASP MASVS, SAST/binary scans, fuzzing, Android 14 KeyMint tests; no 3rd-party human audit), and user hardware TEE/OS isolation guidance (Knox Secure Folder, Android 15+ Private Space, Work Profile, GrapheneOS) across F-Droid store metadata, first-launch Disclaimer, Settings > Security, README.md, and SECURITY.md.

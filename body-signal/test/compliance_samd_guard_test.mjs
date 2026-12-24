@@ -232,12 +232,29 @@ const checks = [
       assert.match(ageVaultTs, /export function assertSafeAgeScryptWorkFactor/);
 
       const disclaimerSrc = readApp('src/components/DisclaimerModal.tsx');
-      assert.match(disclaimerSrc, /AI-Assisted Development & Security Limits/);
-      assert.match(disclaimerSrc, /AI 활용 개발 및 보안 한계 고지/);
+      assert.match(disclaimerSrc, /AI-Assisted Development, Verification & TEE Guidance/);
+      assert.match(disclaimerSrc, /AI 활용 개발·보안 검증 방식 및 TEE 격리 안내/);
+      assert.match(disclaimerSrc, /Knox Secure Folder/);
+      assert.match(disclaimerSrc, /Private Space/);
+      const settingsSrc = readApp('src/pages/Settings.tsx');
+      assert.match(settingsSrc, /Security Verification & Hardware TEE Guide/);
+      assert.match(settingsSrc, /보안 검증 방식 · 하드웨어 TEE 극대화 안내/);
+      assert.match(settingsSrc, /AndroidKeyStore HmacSHA256/);
       const readmeSrc = readRepo('README.md');
-      assert.match(readmeSrc, /AI-Assisted Development & Security Transparency/);
+      assert.match(readmeSrc, /AI-Assisted Development, Security Verification & TEE Guidance/);
+      assert.match(readmeSrc, /Samsung Knox Secure Folder/);
       const securityMd = readRepo('SECURITY.md');
       assert.match(securityMd, /Development & Audit Transparency/);
+      assert.match(securityMd, /Maximizing Security with Hardware TEE & OS Isolation/);
+      assert.match(securityMd, /Security Verification Methodology/);
+      const enFullDesc = readRepo('fastlane/metadata/android/en-US/full_description.txt');
+      assert.match(enFullDesc, /AI-assisted development & security verification/i);
+      assert.match(enFullDesc, /hardware TEE & OS isolation/i);
+      assert.ok(enFullDesc.length <= 4000, `en-US full_description exceeds 4000 chars (${enFullDesc.length})`);
+      const koFullDesc = readRepo('fastlane/metadata/android/ko-KR/full_description.txt');
+      assert.match(koFullDesc, /AI 활용 개발 및 보안 검증 고지/);
+      assert.match(koFullDesc, /하드웨어 TEE · OS 격리 솔루션/);
+      assert.ok(koFullDesc.length <= 4000, `ko-KR full_description exceeds 4000 chars (${koFullDesc.length})`);
     },
   },
 ];

@@ -6,3 +6,11 @@
 - 진료서류·영수증 암호화 보관함: 사진 EXIF 제거 후 AES-GCM 256 암호화 저장, 그리드/피드 뷰 전환, 개별 진료·영수증 수납일 기준 참고용 3년 청구 시효 관리
 - 하드웨어 보안: 최초 6자리 PIN 또는 암호문(60만 회 PBKDF2) + 비추출 AndroidKeyStore HmacSHA256 위임(하드웨어 비밀키 JS 메모리 비노출), OS 생체인증 잠금 해제, 오프라인 TOTP 2FA, 강화 WebView(키보드 개인화 학습·Autofill·Tapjacking·화면 캡처 차단), 후킹/디버거 차단 및 루팅·커스텀 ROM 고위험 경고·명시 동의 진입, 기기 내 데이터 손상·단편 변조 확인용 SHA-256 해시 체인
 - 네트워크 권한이 제거된 100% 오프라인 Android APK 및 표준 age-encryption.org/v1 암호화 백업 지원 (광고·추적기·클라우드 계정 없음 · 비의료기기)
+
+AI 활용 개발 및 보안 검증 고지:
+- 본 앱은 1인 개발자가 AI 코딩·보안 분석 도구의 보조를 받아 설계·개발·검증한 오픈소스 프로젝트입니다. AI는 개발 및 검증 과정에만 사용되며, Android APK 실행 중 외부 AI·클라우드 서버와 통신하지 않습니다(INTERNET 권한 완전 제거).
+- OWASP MASVS v2.1 기준 정적·동적 점검, Semgrep·mobsfscan·Androguard 바이너리 감사, fast-check 속성 기반 퍼징, Android 14 KeyMint·WebView 실증 테스트로 검증했으나, 독립 제3자 전문 보안 기관의 인적 감사는 받지 않았습니다.
+
+하드웨어 TEE · OS 격리 솔루션 활용 권고:
+- 단일 사용자 공간 앱만으로는 루팅·침해된 OS나 물리적 메모리 공격을 막을 수 없습니다. 부트로더 잠금과 OS 화면 잠금(PIN·생체인증)을 유지해야 하드웨어 TEE/StrongBox AndroidKeyStore 보호(setUnlockedDeviceRequired)가 활성화됩니다.
+- 민감한 건강 기록의 보안을 극대화하려면 삼성 Knox 보안 폴더, Android 15+ 비공개 공간(Private Space), 업무 프로필(Work Profile), 또는 GrapheneOS 등 OS 수준 TEE/프로필 격리 환경에서 신뢰할 수 있는 오프라인 키보드 및 주기적 age 암호화 백업과 함께 사용하는 것을 권장합니다.

@@ -460,19 +460,24 @@ export const DisclaimerModal: React.FC<DisclaimerModalProps> = ({
           </p>
         </div>
 
-        <div className="surface-card-default rounded-2xl p-4 space-y-1.5">
+        <div className="surface-card-default rounded-2xl p-4 space-y-2">
           <div className="flex items-center gap-2 text-fluid-body font-extrabold text-slate-800 dark:text-slate-100">
             <ShieldCheck size={16} className="shrink-0 text-semantic-accent" />
             <span>
               {isEn
-                ? '5. AI-Assisted Development & Security Limits'
-                : '5. AI 활용 개발 및 보안 한계 고지'}
+                ? '5. AI-Assisted Development, Verification & TEE Guidance'
+                : '5. AI 활용 개발·보안 검증 방식 및 TEE 격리 안내'}
             </span>
           </div>
           <p className="text-fluid-meta leading-relaxed text-slate-600 dark:text-slate-300">
             {isEn
-              ? 'This open-source app is built and verified by a solo developer with AI tool assistance (the Android app itself never communicates with external AI servers at runtime). While zero-network OS locks, on-device encryption, and automated security checks are applied, it has not undergone an independent third-party security audit and cannot guarantee absolute immunity against rooted devices, OS compromise, or physical threats.'
-              : '본 앱은 1인 개발자가 AI 도구의 보조를 받아 설계·개발·검증한 오픈소스 프로젝트입니다(앱 실행 중 외부 AI 서버와 통신하지 않습니다). 무네트워크 권한 잠금과 기기 내 암호화·자동 보안 검증을 적용했으나 독립 제3자 보안 기관의 감사는 받지 않았으며, 루팅 기기·OS 침해·기기 분실 등 모든 환경에서의 절대적 안전을 보장할 수 없습니다.'}
+              ? 'This open-source app is built and verified by a solo developer with AI tool assistance (the Android APK runs 100% offline with zero external AI or cloud network traffic at runtime). Security is checked via OWASP MASVS reviews, Semgrep/mobsfscan/Androguard binary scans, fast-check property-based fuzzing, and live Android 14 KeyMint/WebView instrumentation tests, but has not undergone an independent third-party human security audit.'
+              : '본 앱은 1인 개발자가 AI 도구의 보조를 받아 설계·개발·검증한 오픈소스 프로젝트입니다(Android APK는 실행 중 외부 AI·클라우드 서버와 일절 통신하지 않습니다). OWASP MASVS 점검, Semgrep·mobsfscan·Androguard 바이너리 감사, fast-check 속성 기반 퍼징, Android 14 KeyMint·WebView 실증 테스트로 검증했으나 독립 제3자 보안 기관의 인적 감사는 받지 않았습니다.'}
+          </p>
+          <p className="text-fluid-meta leading-relaxed text-slate-600 dark:text-slate-300">
+            {isEn
+              ? 'To maximize protection beyond a user-space app\'s limits, keep your bootloader locked, enable an OS lock screen (activates hardware TEE/StrongBox AndroidKeyStore protection), use a trusted offline keyboard, and consider isolating this app inside Samsung Knox Secure Folder, Android 15+ Private Space, a Work Profile, or GrapheneOS.'
+              : '단일 앱의 구조적 한계(루팅·OS 침해·메모리 잔존 등)를 넘어 보안을 극대화하려면, 부트로더 잠금과 OS 화면 잠금(하드웨어 TEE/StrongBox AndroidKeyStore 보호 활성화)을 유지하고 신뢰할 수 있는 오프라인 키보드를 사용하며, 삼성 Knox 보안 폴더·Android 15+ 비공개 공간·업무 프로필 또는 GrapheneOS 같은 각 기기의 TEE·OS 격리 솔루션과 함께 사용하는 것을 권장합니다.'}
           </p>
         </div>
 

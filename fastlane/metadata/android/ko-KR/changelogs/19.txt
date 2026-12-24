@@ -1,0 +1,2 @@
+v3.0.5
+- F-Droid 스토어 설명, 최초 동의 화면, 설정 > 보안 및 잠금, README.md, SECURITY.md 전반에 AI 활용 개발·검증 고지, 보안 검증 방식(OWASP MASVS·SAST/바이너리 감사·퍼징·Android 14 KeyMint 실증, 제3자 인적 감사 미실시) 및 사용자 하드웨어 TEE·OS 격리 솔루션(Knox 보안 폴더, Android 15+ 비공개 공간, GrapheneOS 등) 권장 안내 추가.
