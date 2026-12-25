@@ -49,7 +49,9 @@ jobs:
         run: chmod +x android/gradlew
 
       - name: Copy web assets into Android project
-        run: npx cap sync android
+        run: |
+          npx cap sync android
+          sed -i '/jvmToolchain\|JavaVersion/s/17/21/g' node_modules/@capacitor/android/capacitor/build.gradle node_modules/@capacitor/*/android/build.gradle
 
       - name: Build installable debug APK
         run: |

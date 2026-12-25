@@ -1,0 +1,3 @@
+v3.0.6
+- Reproducible Builds & F-Droid alignment: upgraded Android Gradle Java compatibility to JDK 21 and aligned GitHub Releases APK builds with F-Droid's official buildserver-trixie container so F-Droid and GitHub Releases can share the same upstream signing key.
+- Added EXIF-free 1024x500 Fastlane featureGraphic.png banners for en-US and ko-KR using the official Bignal emblem, and synced repository F-Droid metadata.

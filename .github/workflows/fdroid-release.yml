@@ -36,7 +36,9 @@ jobs:
         run: npm run build
 
       - name: Sync Capacitor Android assets
-        run: npx cap sync android
+        run: |
+          npx cap sync android
+          sed -i '/jvmToolchain\|JavaVersion/s/17/21/g' node_modules/@capacitor/android/capacitor/build.gradle node_modules/@capacitor/*/android/build.gradle
 
       - name: Set up Java
         uses: actions/setup-java@v4

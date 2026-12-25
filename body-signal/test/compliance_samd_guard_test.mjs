@@ -100,7 +100,8 @@ const checks = [
 
       const fdroidYml = readApp('fdroid/metadata/com.bodysignal.app.yml');
       assert.doesNotMatch(fdroidYml, /30-second clinical briefings/i);
-      assert.match(fdroidYml, /non-medical personal health record/i);
+      assert.match(fdroidYml, /Categories:\s*\r?\n\s*- Health Manager/);
+      assert.match(fdroidYml, /AutoUpdateMode:\s*Version\s*\r?\n/);
     },
   },
   {
@@ -198,6 +199,16 @@ const checks = [
         fs.existsSync(path.join(REPO_ROOT, 'fastlane/metadata/android/en-US/images/phoneScreenshots/01-dashboard.png')),
         true,
         'Fastlane phoneScreenshots must exist for F-Droid listing'
+      );
+      assert.equal(
+        fs.existsSync(path.join(REPO_ROOT, 'fastlane/metadata/android/en-US/images/featureGraphic.png')),
+        true,
+        'Fastlane en-US featureGraphic.png must exist for F-Droid banner'
+      );
+      assert.equal(
+        fs.existsSync(path.join(REPO_ROOT, 'fastlane/metadata/android/ko-KR/images/featureGraphic.png')),
+        true,
+        'Fastlane ko-KR featureGraphic.png must exist for F-Droid banner'
       );
     },
   },

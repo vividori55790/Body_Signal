@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to attach APK to (e.g. v2.0.1)"
+        description: "Release tag to attach APK to (e.g. v3.0.6)"
         required: true
         type: string
 
@@ -21,9 +21,6 @@ concurrency:
 jobs:
   release-apk:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: body-signal
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -57,39 +54,34 @@ jobs:
           done
           exit $missing
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: body-signal/package-lock.json
-
-      - name: Install JavaScript dependencies
-        run: npm ci
-
-      - name: Run verification checks
+      - name: Build reproducible unsigned release APK in F-Droid buildserver container
+        shell: bash
         run: |
-          npm run lint
-          npx tsc --noEmit
-          npm run test:unit
-
-      - name: Build web assets
-        run: npm run build
-
-      - name: Sync Capacitor Android assets
-        run: npx cap sync android
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Build unsigned release APK
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/home/vagrant/build/com.bodysignal.app" \
+            -w /home/vagrant/build/com.bodysignal.app/body-signal \
+            registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie \
+            bash -euo pipefail -c '
+              unset CI
+              export ANDROID_HOME=/opt/android-sdk
+              export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+              echo "deb https://deb.debian.org/debian forky main" > /etc/apt/sources.list.d/forky.list
+              apt-get update
+              apt-get install -y -t forky nodejs npm
+              npm ci
+              npm run lint
+              npx tsc --noEmit
+              npm run test:unit
+              npm run build
+              npx cap sync android
+              sed -i "/jvmToolchain\|JavaVersion/s/17/21/g" \
+                node_modules/@capacitor/android/capacitor/build.gradle \
+                node_modules/@capacitor/*/android/build.gradle
+              cd android/app
+              chmod +x ../gradlew
+              ../gradlew assembleRelease --no-daemon
+              chmod -R a+rX build/outputs/apk/release
+            '
 
       - name: Align & sign release APK
         env:
@@ -104,7 +96,7 @@ jobs:
           APK_NAME="BodySignal-${VERSION_TAG}-release.apk"
 
           "$BUILD_TOOLS_DIR/zipalign" -p -f 4 \
-            android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            body-signal/android/app/build/outputs/apk/release/app-release-unsigned.apk \
             "$RUNNER_TEMP/aligned.apk"
 
           "$BUILD_TOOLS_DIR/apksigner" sign \
