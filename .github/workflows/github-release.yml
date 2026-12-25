@@ -83,7 +83,7 @@ jobs:
               chmod -R a+rX build/outputs/apk/release
             '
 
-      - name: Align & sign release APK
+      - name: Sign reproducible release APK (preserve Gradle alignment for F-Droid)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -95,17 +95,14 @@ jobs:
           BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
           APK_NAME="BodySignal-${VERSION_TAG}-release.apk"
 
-          "$BUILD_TOOLS_DIR/zipalign" -p -f 4 \
-            body-signal/android/app/build/outputs/apk/release/app-release-unsigned.apk \
-            "$RUNNER_TEMP/aligned.apk"
-
           "$BUILD_TOOLS_DIR/apksigner" sign \
+            --alignment-preserved \
             --ks "$RUNNER_TEMP/release.jks" \
             --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --key-pass env:ANDROID_KEY_PASSWORD \
             --out "$RUNNER_TEMP/${APK_NAME}" \
-            "$RUNNER_TEMP/aligned.apk"
+            body-signal/android/app/build/outputs/apk/release/app-release-unsigned.apk
 
           "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$RUNNER_TEMP/${APK_NAME}"
 
@@ -113,7 +110,7 @@ jobs:
 
       - name: Clean up temporary keystore files
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/aligned.apk"
+        run: rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Publish signed APK to GitHub Release
         uses: softprops/action-gh-release@v2

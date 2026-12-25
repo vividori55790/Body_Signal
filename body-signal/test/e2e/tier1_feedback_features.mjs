@@ -989,11 +989,11 @@ export const tier1FeedbackTests = [
   {
     id: 'T1.F14.2',
     feature: 'F14. Android SDK 34 Compliance & APK Rebuild',
-    name: 'build.gradle configures Java 17 compatibility',
+    name: 'build.gradle configures Java 21 compatibility',
     run: async () => {
       const appGradle = fs.readFileSync(path.join(ANDROID_DIR, 'app/build.gradle'), 'utf8');
-      assert.match(appGradle, /sourceCompatibility\s+JavaVersion\.VERSION_17/);
-      assert.match(appGradle, /targetCompatibility\s+JavaVersion\.VERSION_17/);
+      assert.match(appGradle, /sourceCompatibility\s+JavaVersion\.VERSION_21/);
+      assert.match(appGradle, /targetCompatibility\s+JavaVersion\.VERSION_21/);
     },
   },
   {

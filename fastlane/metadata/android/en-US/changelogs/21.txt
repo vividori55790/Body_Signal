@@ -1,0 +1,3 @@
+v3.0.7
+- Reproducible Builds finalization: sign release APK with `apksigner --alignment-preserved` directly on Gradle's 4-byte aligned output inside F-Droid's `buildserver-trixie` container so GitHub Releases and F-Droid verify bit-for-bit identically with the same upstream signing key.
+- Updated F14 JDK 21 compatibility regression test.

@@ -4,7 +4,7 @@
   <p><strong>Offline-first, hardware-hardened personal pain, symptom &amp; encrypted medical record vault for Android and the Web.</strong></p>
   <p>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-0d9488.svg" alt="License: GPL-3.0-only" /></a>
-    <a href="./fastlane/metadata/android/en-US/changelogs/20.txt"><img src="https://img.shields.io/badge/Version-v3.0.6-0f172a.svg" alt="Version v3.0.6" /></a>
+    <a href="./fastlane/metadata/android/en-US/changelogs/21.txt"><img src="https://img.shields.io/badge/Version-v3.0.7-0f172a.svg" alt="Version v3.0.7" /></a>
     <a href="#installation"><img src="https://img.shields.io/badge/Platform-Android%20%7C%20Web%20PWA-14b8a6.svg" alt="Platform: Android | Web PWA" /></a>
     <a href="#bilingual-support"><img src="https://img.shields.io/badge/Languages-English%20%7C%20%ED%95%9C%EA%B5%AD%EC%96%B4-334155.svg" alt="Languages: English | 한국어" /></a>
   </p>
@@ -106,7 +106,7 @@ Body Signal automatically detects your system/browser language (`English` or `�
   2. Tap **Add App** and enter `https://github.com/vividori55790/Body_Signal`.
   3. Obtainium tracks new GitHub Releases and notifies/updates the APK externally — keeping Body Signal 100% offline with zero background network calls or `REQUEST_INSTALL_PACKAGES` permission.
 
-> **Switching between GitHub Releases & F-Droid**: Starting with `v3.0.6`, GitHub Releases APKs are built in F-Droid's official `buildserver-trixie` container for **F-Droid Reproducible Builds** so both channels can share the same upstream signing key (`SHA-256: aae0375900dd3cbf491dcad77535b82b4c91cddaa6855e71af836218ce9a2fba`). Even so, always export an encrypted `age` backup from **Settings → Backup & Data** before switching channels.
+> **Switching between GitHub Releases & F-Droid**: Starting with `v3.0.7`, GitHub Releases APKs are built in F-Droid's official `buildserver-trixie` container and signed with `--alignment-preserved` for **F-Droid Reproducible Builds** so both channels share the same upstream signing key (`SHA-256: aae0375900dd3cbf491dcad77535b82b4c91cddaa6855e71af836218ce9a2fba`). Even so, always export an encrypted `age` backup from **Settings → Backup & Data** before switching channels.
 
 ### F-Droid Status
 
