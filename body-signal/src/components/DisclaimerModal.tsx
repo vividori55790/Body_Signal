@@ -20,6 +20,7 @@ import { ThemeAccentId } from '../types/health';
 import { triggerHaptic } from '../utils/native';
 import BrandLogo from './BrandLogo';
 import AmbientBackdrop from './AmbientBackdrop';
+import { useModalBackHandler } from '../utils/modalBackStack';
 
 interface DisclaimerModalProps {
   mode?: 'gate' | 'view';
@@ -284,6 +285,10 @@ export const DisclaimerModal: React.FC<DisclaimerModalProps> = ({
   const [checked, setChecked] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isEn = resolvedLanguage === 'en';
+
+  useModalBackHandler(mode === 'view' && Boolean(onClose), () => {
+    onClose?.();
+  });
 
   useEffect(() => {
     const prev = document.body.style.overflow;

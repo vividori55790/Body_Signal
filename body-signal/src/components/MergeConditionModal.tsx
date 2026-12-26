@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, GitMerge, X } from 'lucide-react';
 import { Condition } from '../types/health';
+import { useModalBackHandler } from '../utils/modalBackStack';
 
 export interface MergeConditionModalProps {
   isOpen: boolean;
@@ -33,6 +34,10 @@ export const MergeConditionModal: React.FC<MergeConditionModalProps> = ({
     () => candidateTargets[0]?.id || ''
   );
   const [isMerging, setIsMerging] = useState(false);
+
+  useModalBackHandler(isOpen, () => {
+    if (!isMerging) onClose();
+  });
 
   useEffect(() => {
     if (!isOpen) return;

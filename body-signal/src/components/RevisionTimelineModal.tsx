@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { format } from 'date-fns';
 import { History, X } from 'lucide-react';
 import { DiagnosticRevision, PainLogRevision, RevisionReason } from '../types/health';
+import { useModalBackHandler } from '../utils/modalBackStack';
 
 export interface RevisionTimelineModalProps {
   isOpen: boolean;
@@ -65,6 +66,8 @@ export const RevisionTimelineModal: React.FC<RevisionTimelineModalProps> = ({
   revisions,
   isEn = false,
 }) => {
+  useModalBackHandler(isOpen, onClose);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {

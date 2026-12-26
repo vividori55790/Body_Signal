@@ -1,0 +1,4 @@
+v3.0.8
+- Android WebView 백업(age/JSON)·CSV 내보내기 수정: 네이티브 SAF(ACTION_CREATE_DOCUMENT) 저장 다이얼로그로 실제 파일 쓰기 완료 후에만 성공 안내.
+- 다이얼로그·사진 뷰어 열린 상태에서 뒤로가기 우선 닫기, 잠금 시 AES-GCM-256 암호화 임시 드래프트 복원 추가.
+- 실제 KeyInfo 보안 수준(StrongBox/TEE/Software) 정직 표기, 영문 UI 포맷 탭·사진 오류 인라인 표시, 복원 확인 버튼 및 2FA 복구 코드 힌트(XXXXX-XXXXX) 교정.

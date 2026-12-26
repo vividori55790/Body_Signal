@@ -1,5 +1,13 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
+export type KeySecurityLevel =
+  | 'strongbox'
+  | 'tee'
+  | 'hardware_unknown'
+  | 'software'
+  | 'none'
+  | 'unknown';
+
 export interface SecureAuthPlugin {
   isBiometricAvailable(): Promise<{
     available: boolean;
@@ -29,6 +37,23 @@ export interface SecureAuthPlugin {
     hmacHex: string;
     hardwareBacked?: boolean;
     strongBox?: boolean;
+    securityLevel?: KeySecurityLevel;
+  }>;
+  getKeySecurityInfo(): Promise<{
+    exists: boolean;
+    alias?: string;
+    securityLevel: KeySecurityLevel;
+    hardwareBacked: boolean;
+  }>;
+  saveDocument(options: {
+    fileName: string;
+    mimeType: string;
+    dataBase64: string;
+  }): Promise<{
+    saved: boolean;
+    cancelled: boolean;
+    bytesWritten: number;
+    uri?: string;
   }>;
   getLegacyVaultPepperHexIfPresent(): Promise<{
     present: boolean;

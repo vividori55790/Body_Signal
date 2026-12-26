@@ -5,10 +5,15 @@ import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { PinModal } from './PinModal';
 import { triggerHaptic } from '../utils/native';
+import { useModalBackHandler } from '../utils/modalBackStack';
 
 export interface DeleteAuthRequest {
   title: string;
   description: string;
+  subtitle?: string;
+  confirmLabel?: string;
+  biometricLabel?: string;
+  pinLabel?: string;
   onAuthorized: () => Promise<void> | void;
 }
 
@@ -38,6 +43,8 @@ export function useAuthorizedDelete() {
     setAuthError('');
     setIsVerifying(false);
   };
+
+  useModalBackHandler(Boolean(pendingRequest), closeAll);
 
   const requestAuthorizedDelete = (req: DeleteAuthRequest) => {
     triggerHaptic();
@@ -113,7 +120,8 @@ export function useAuthorizedDelete() {
                 </h3>
                 {isPinSet && (
                   <p className="text-[10px] font-bold text-teal-600 dark:text-teal-400">
-                    {isEn ? 'Biometric or PIN required' : '삭제 전 본인 인증 필수'}
+                    {pendingRequest.subtitle ||
+                      (isEn ? 'Biometric or PIN required' : '진행 전 본인 인증 필수')}
                   </p>
                 )}
               </div>
@@ -146,7 +154,8 @@ export function useAuthorizedDelete() {
                 onClick={() => executeDeletion(pendingRequest)}
                 className="w-full min-h-[44px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1.5"
               >
-                <Trash2 size={15} /> {isEn ? 'Delete Permanently' : '영구 삭제'}
+                <Trash2 size={15} />{' '}
+                {pendingRequest.confirmLabel || (isEn ? 'Delete Permanently' : '영구 삭제')}
               </button>
             ) : isBiometricEnabled ? (
               <>
@@ -157,7 +166,8 @@ export function useAuthorizedDelete() {
                   className="w-full min-h-[44px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   <Fingerprint size={16} />
-                  {isEn ? 'Verify with Biometrics & Delete' : '지문/생체인증 후 삭제'}
+                  {pendingRequest.biometricLabel ||
+                    (isEn ? 'Verify with Biometrics & Delete' : '지문/생체인증 후 삭제')}
                 </button>
                 <button
                   type="button"
@@ -183,7 +193,7 @@ export function useAuthorizedDelete() {
                 className="w-full min-h-[44px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1.5"
               >
                 <KeyRound size={15} />
-                {isEn ? 'Verify PIN & Delete' : '앱 PIN 확인 후 삭제'}
+                {pendingRequest.pinLabel || (isEn ? 'Verify PIN & Delete' : '앱 PIN 확인 후 삭제')}
               </button>
             )}
 

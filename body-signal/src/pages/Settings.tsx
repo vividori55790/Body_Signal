@@ -67,7 +67,10 @@ import {
   verifyTotpCodeWithStep,
 } from '../utils/totp';
 import { copySensitiveText } from '../utils/clipboard';
-import { isNativeAndroidSecureAuth } from '../utils/secureAuthBridge';
+import SecureAuth, { KeySecurityLevel, isNativeAndroidSecureAuth } from '../utils/secureAuthBridge';
+import { saveExportedFile } from '../utils/fileExport';
+import { useModalBackHandler } from '../utils/modalBackStack';
+import { clearEncryptedEntryDraft } from '../utils/entryDraftVault';
 import { VaultSecretMode } from '../utils/storage';
 
 type SettingsSection = 'root' | 'general' | 'security' | 'presets' | 'data' | 'labs';
@@ -142,6 +145,7 @@ export const SettingsPage: React.FC = () => {
   } = useAuth();
   const isNativeAndroid = isNativeAndroidSecureAuth();
   const { requestAuthorizedDelete, authModal: deleteAuthModal } = useAuthorizedDelete();
+  const [keySecurityLevel, setKeySecurityLevel] = useState<KeySecurityLevel | null>(null);
 
   // Modals state
   const [pinModalMode, setPinModalMode] = useState<'set' | 'change' | 'unlock' | null>(null);
@@ -193,6 +197,23 @@ export const SettingsPage: React.FC = () => {
     formatLabel: string;
     isEncrypted: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    if (!isNativeAndroid || activeSection !== 'security') return;
+    let active = true;
+    SecureAuth.getKeySecurityInfo()
+      .then((info) => {
+        if (active && info?.securityLevel) {
+          setKeySecurityLevel(info.securityLevel);
+        }
+      })
+      .catch(() => {
+        if (active) setKeySecurityLevel('unknown');
+      });
+    return () => {
+      active = false;
+    };
+  }, [isNativeAndroid, activeSection, isHardwareBound]);
 
   // Lock background scroll whenever any modal is open
   useEffect(() => {
@@ -382,15 +403,29 @@ export const SettingsPage: React.FC = () => {
           settings: currentSettings,
           media,
         });
-        const blob = new Blob([encryptedContent], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `body-signal-encrypted-backup-${ymd}.json`;
-        link.click();
-        URL.revokeObjectURL(url);
+        const saveRes = await saveExportedFile({
+          fileName: `body-signal-encrypted-backup-${ymd}.json`,
+          mimeType: 'application/json',
+          bytes: new TextEncoder().encode(encryptedContent),
+          beginGrace: beginExternalPickerGrace,
+          endGrace: endExternalPickerGrace,
+        });
+        if (saveRes.cancelled) {
+          setIsExportingBackup(false);
+          showToast(
+            isEn ? 'Export canceled. No file was saved.' : '저장이 취소되어 파일이 저장되지 않았습니다.'
+          );
+          return;
+        }
+        if (!saveRes.saved) {
+          throw new Error(isEn ? 'Failed to write backup file.' : '백업 파일을 저장하지 못했습니다.');
+        }
         resetBackupModal();
-        showToast(isEn ? 'Legacy v2 encrypted backup downloaded.' : '구버전 v2 암호화 백업이 다운로드되었습니다.');
+        showToast(
+          isEn
+            ? 'Legacy v2 encrypted backup saved.'
+            : '구버전 v2 암호화 백업이 저장되었습니다.'
+        );
         return;
       }
 
@@ -401,22 +436,30 @@ export const SettingsPage: React.FC = () => {
       });
       const armored = backupExportFormat === 'age-armored';
       const ageBytes = await encryptVaultToAge(plainVaultJson, backupPassphrase, { armored });
-      const blob = new Blob([new Uint8Array(ageBytes)], {
-        type: armored ? 'text/plain;charset=utf-8' : 'application/octet-stream',
+      const saveRes = await saveExportedFile({
+        fileName: armored
+          ? `body-signal-vault-${ymd}.json.age.txt`
+          : `body-signal-vault-${ymd}.json.age`,
+        mimeType: armored ? 'text/plain' : 'application/octet-stream',
+        bytes: ageBytes,
+        beginGrace: beginExternalPickerGrace,
+        endGrace: endExternalPickerGrace,
       });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = armored
-        ? `body-signal-vault-${ymd}.json.age.txt`
-        : `body-signal-vault-${ymd}.json.age`;
-      link.click();
-      URL.revokeObjectURL(url);
+      if (saveRes.cancelled) {
+        setIsExportingBackup(false);
+        showToast(
+          isEn ? 'Export canceled. No file was saved.' : '저장이 취소되어 파일이 저장되지 않았습니다.'
+        );
+        return;
+      }
+      if (!saveRes.saved) {
+        throw new Error(isEn ? 'Failed to write backup file.' : '백업 파일을 저장하지 못했습니다.');
+      }
       resetBackupModal();
       showToast(
         isEn
-          ? 'Standard age v1 encrypted vault downloaded (decryptable via `age -d`).'
-          : '표준 age v1 암호화 파일이 다운로드되었습니다 (외부 `age -d` 도구로 독립 복호화 가능).'
+          ? 'Standard age v1 encrypted vault saved (decryptable via `age -d`).'
+          : '표준 age v1 암호화 파일이 저장되었습니다 (외부 `age -d` 도구로 독립 복호화 가능).'
       );
     } catch (err: unknown) {
       setIsExportingBackup(false);
@@ -429,7 +472,7 @@ export const SettingsPage: React.FC = () => {
     setCsvWarningModalOpen(true);
   };
 
-  const confirmExportCsv = () => {
+  const confirmExportCsv = async () => {
     triggerHaptic();
     const escapeCsv = (v: unknown) => {
       const raw = String(v ?? '');
@@ -455,19 +498,34 @@ export const SettingsPage: React.FC = () => {
     ];
 
     const csvContent = rows.map((r) => r.map(escapeCsv).join(',')).join('\r\n');
-    const blob = new Blob([`\uFEFF${csvContent}`], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `body-signal-report-${toLocalYmd(new Date())}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setCsvWarningModalOpen(false);
-    showToast(
-      isEn
-        ? 'Plaintext CSV downloaded. Delete it safely after review.'
-        : '평문 CSV 리포트가 다운로드되었습니다. 사용 후 안전하게 삭제하세요.'
-    );
+    try {
+      const saveRes = await saveExportedFile({
+        fileName: `body-signal-report-${toLocalYmd(new Date())}.csv`,
+        mimeType: 'text/csv',
+        bytes: new TextEncoder().encode(`\uFEFF${csvContent}`),
+        beginGrace: beginExternalPickerGrace,
+        endGrace: endExternalPickerGrace,
+      });
+      if (saveRes.cancelled) {
+        showToast(
+          isEn ? 'CSV export canceled. No file was saved.' : 'CSV 저장이 취소되어 파일이 저장되지 않았습니다.'
+        );
+        return;
+      }
+      if (!saveRes.saved) {
+        throw new Error(isEn ? 'Failed to save CSV file.' : 'CSV 파일을 저장하지 못했습니다.');
+      }
+      setCsvWarningModalOpen(false);
+      showToast(
+        isEn
+          ? 'Plaintext CSV saved. Delete it safely after review.'
+          : '평문 CSV 리포트가 저장되었습니다. 사용 후 안전하게 삭제하세요.'
+      );
+    } catch (err: unknown) {
+      showToast(
+        getErrorMessage(err, isEn ? 'Failed to export CSV.' : 'CSV 내보내기에 실패했습니다.')
+      );
+    }
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -587,12 +645,17 @@ export const SettingsPage: React.FC = () => {
     const payloadToRestore = importPreviewData.jsonStr;
     requestAuthorizedDelete({
       title: isEn ? 'Authorize Backup Restore' : '백업 복원 본인 확인',
+      subtitle: isEn ? 'Biometric or PIN required' : '복원 전 본인 인증 필수',
       description: isEn
         ? 'Restoring a backup replaces all local health records and presets on this device. Verify your identity to continue.'
         : '백업을 복원하면 현재 기기의 모든 건강 기록과 프리셋이 교체됩니다. 계속하려면 본인 인증을 완료해 주세요.',
+      confirmLabel: isEn ? 'Restore Backup' : '백업 복원',
+      biometricLabel: isEn ? 'Verify with Biometrics & Restore' : '지문/생체인증 후 복원',
+      pinLabel: isEn ? 'Verify PIN & Restore' : '앱 PIN 확인 후 복원',
       onAuthorized: async () => {
         try {
           triggerHaptic();
+          clearEncryptedEntryDraft();
           await importBackupJson(payloadToRestore);
           await reloadSettings();
           resetBackupModal();
@@ -611,11 +674,22 @@ export const SettingsPage: React.FC = () => {
       title: t('resetApp'),
       description: t('resetConfirmPrompt'),
       onAuthorized: async () => {
+        clearEncryptedEntryDraft();
         await resetData();
         window.location.reload();
       },
     });
   };
+
+  useModalBackHandler(Boolean(backupModalMode), resetBackupModal);
+  useModalBackHandler(csvWarningModalOpen, () => setCsvWarningModalOpen(false));
+  useModalBackHandler(totpModalOpen, () => setTotpModalOpen(false));
+  useModalBackHandler(totpDisableModalOpen, () => setTotpDisableModalOpen(false));
+  useModalBackHandler(showLicenseModal, () => setShowLicenseModal(false));
+  useModalBackHandler(Boolean(pinModalMode), () => {
+    setPinModalMode(null);
+    setPendingSecurityAction(null);
+  });
 
   const sectionTitles: Record<SettingsSection, string> = {
     root: t('settingsTitle'),
@@ -1361,8 +1435,28 @@ export const SettingsPage: React.FC = () => {
                   {isNativeAndroid
                     ? isHardwareBound
                       ? isEn
-                        ? `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore HmacSHA256 (TEE/StrongBox) · Zero INTERNET permission`
-                        : `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore HmacSHA256 (TEE/StrongBox) · INTERNET 권한 0개`
+                        ? `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore HmacSHA256 (${
+                            keySecurityLevel === 'strongbox'
+                              ? 'StrongBox'
+                              : keySecurityLevel === 'tee'
+                              ? 'TEE'
+                              : keySecurityLevel === 'hardware_unknown'
+                              ? 'Hardware'
+                              : keySecurityLevel === 'software'
+                              ? 'Software KeyStore'
+                              : 'KeyStore'
+                          }) · Zero INTERNET permission`
+                        : `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · AndroidKeyStore HmacSHA256 (${
+                            keySecurityLevel === 'strongbox'
+                              ? 'StrongBox'
+                              : keySecurityLevel === 'tee'
+                              ? 'TEE'
+                              : keySecurityLevel === 'hardware_unknown'
+                              ? '하드웨어'
+                              : keySecurityLevel === 'software'
+                              ? '소프트웨어 KeyStore'
+                              : 'KeyStore'
+                          }) · INTERNET 권한 0개`
                       : isEn
                       ? `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · Zero INTERNET permission`
                       : `AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k · INTERNET 권한 0개`
@@ -1371,8 +1465,35 @@ export const SettingsPage: React.FC = () => {
                     : `Web PWA · AES-256-GCM + AAD · PBKDF2 ${Math.round(kdfIterations / 1000)}k (오프라인 방어를 위해 장문 암호문 권장)`}
                 </span>
               </div>
-              <span className={`ui-badge shrink-0 ${isHardwareBound ? 'bg-semantic-accent-soft' : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
-                {isHardwareBound ? (isEn ? 'TEE/StrongBox' : '하드웨어 결합') : isEn ? 'Software KDF' : '소프트웨어 KDF'}
+              <span
+                className={`ui-badge shrink-0 ${
+                  isNativeAndroid &&
+                  isHardwareBound &&
+                  keySecurityLevel !== 'software' &&
+                  keySecurityLevel !== 'none'
+                    ? 'bg-semantic-accent-soft'
+                    : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {isNativeAndroid && isHardwareBound
+                  ? keySecurityLevel === 'strongbox'
+                    ? 'StrongBox'
+                    : keySecurityLevel === 'tee'
+                    ? 'TEE'
+                    : keySecurityLevel === 'hardware_unknown'
+                    ? isEn
+                      ? 'Hardware KeyStore'
+                      : '하드웨어 KeyStore'
+                    : keySecurityLevel === 'software'
+                    ? isEn
+                      ? 'Software KeyStore'
+                      : '소프트웨어 KeyStore'
+                    : isEn
+                    ? 'AndroidKeyStore'
+                    : 'AndroidKeyStore'
+                  : isEn
+                  ? 'Software KDF'
+                  : '소프트웨어 KDF'}
               </span>
             </div>
           </SurfaceCard>
@@ -1804,21 +1925,21 @@ export const SettingsPage: React.FC = () => {
                       onClick={() => setBackupExportFormat('age-binary')}
                       className={`ui-segmented-btn ${backupExportFormat === 'age-binary' ? 'ui-segmented-btn-active' : ''}`}
                     >
-                      age 표준
+                      {isEn ? 'age Standard' : 'age 표준'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setBackupExportFormat('age-armored')}
                       className={`ui-segmented-btn ${backupExportFormat === 'age-armored' ? 'ui-segmented-btn-active' : ''}`}
                     >
-                      age 텍스트
+                      {isEn ? 'age Text' : 'age 텍스트'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setBackupExportFormat('legacy-v2')}
                       className={`ui-segmented-btn ${backupExportFormat === 'legacy-v2' ? 'ui-segmented-btn-active' : ''}`}
                     >
-                      구버전 v2
+                      {isEn ? 'Legacy v2' : '구버전 v2'}
                     </button>
                   </div>
                   <input
@@ -2396,7 +2517,7 @@ export const SettingsPage: React.FC = () => {
         <div>
           <span className="ui-pill min-h-[1.75rem] text-slate-500 dark:text-slate-400">
             <Shield size={12} className="text-semantic-accent" />
-            Body Signal Mobile v3.0.7 (Encrypted)
+            Body Signal Mobile v3.0.8 (Encrypted)
           </span>
         </div>
       </div>

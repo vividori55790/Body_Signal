@@ -183,15 +183,17 @@ public class SecureAuthInstrumentedTest {
         prefs.edit().remove("vault_pepper_ct").remove("vault_pepper_iv").commit();
 
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            // Allow WebView + Capacitor bridge to finish bootstrapping
-            Thread.sleep(4000);
-
             CountDownLatch latch = new CountDownLatch(1);
             AtomicReference<String> bridgeResult = new AtomicReference<>("");
 
             String js = "(async () => {"
                 + "try {"
-                + "  const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureAuth;"
+                + "  let p = null;"
+                + "  for (let w = 0; w < 60; w++) {"
+                + "    p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureAuth;"
+                + "    if (p) break;"
+                + "    await new Promise(r => setTimeout(r, 250));"
+                + "  }"
                 + "  if (!p) { window.__hmacTestRes = 'NO_PLUGIN'; return; }"
                 + "  const inA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';"
                 + "  const inB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';"
@@ -199,16 +201,22 @@ public class SecureAuthInstrumentedTest {
                 + "  const r2 = await p.deriveVaultHmacHex({ inputHex: inA });"
                 + "  const r3 = await p.deriveVaultHmacHex({ inputHex: inB });"
                 + "  const leg = await p.getLegacyVaultPepperHexIfPresent();"
+                + "  const secInfo = await p.getKeySecurityInfo();"
+                + "  const validLevels = ['strongbox', 'tee', 'hardware_unknown', 'software'];"
+                + "  const expectedHw = secInfo.securityLevel === 'strongbox' || secInfo.securityLevel === 'tee' || secInfo.securityLevel === 'hardware_unknown';"
                 + "  window.__hmacTestRes = JSON.stringify({"
-                + "    ok: r1.hardwareBacked === true && r1.hmacHex === r2.hmacHex && r1.hmacHex !== r3.hmacHex && r1.hmacHex.length === 64,"
-                + "    legacyPresent: leg.present"
+                + "    ok: r1.hmacHex === r2.hmacHex && r1.hmacHex !== r3.hmacHex && r1.hmacHex.length === 64 && r1.hardwareBacked === expectedHw,"
+                + "    legacyPresent: leg.present,"
+                + "    secLevelValid: secInfo.exists === true && validLevels.includes(secInfo.securityLevel) && secInfo.securityLevel === r1.securityLevel && secInfo.hardwareBacked === expectedHw"
                 + "  });"
                 + "} catch (e) { window.__hmacTestRes = 'ERR:' + String(e); }"
                 + "})();";
 
+            // Wait for WebView initial page load before injecting async poller
+            Thread.sleep(2500);
             scenario.onActivity(activity -> activity.getBridge().getWebView().evaluateJavascript(js, null));
 
-            for (int i = 0; i < 20; i++) {
+            for (int i = 0; i < 40; i++) {
                 Thread.sleep(500);
                 CountDownLatch pollLatch = new CountDownLatch(1);
                 scenario.onActivity(activity -> activity.getBridge().getWebView().evaluateJavascript(
@@ -228,6 +236,7 @@ public class SecureAuthInstrumentedTest {
             String res = bridgeResult.get();
             assertTrue("Bridge HMAC call failed or timed out: " + res, res.contains("\\\"ok\\\":true"));
             assertTrue("Legacy pepper must NOT be created on fresh v3.0.2 flow: " + res, res.contains("\\\"legacyPresent\\\":false"));
+            assertTrue("getKeySecurityInfo must return valid level matching deriveVaultHmacHex: " + res, res.contains("\\\"secLevelValid\\\":true"));
 
             // Verify actual AndroidKeyStore alias is present and non-extractable, and no legacy pepper written to prefs
             KeyStore ks = KeyStore.getInstance(ANDROID_KEYSTORE);
@@ -286,7 +295,12 @@ public class SecureAuthInstrumentedTest {
 
                 String js = "(async () => {"
                     + "try {"
-                    + "  const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureAuth;"
+                    + "  let p = null;"
+                    + "  for (let w = 0; w < 60; w++) {"
+                    + "    p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SecureAuth;"
+                    + "    if (p) break;"
+                    + "    await new Promise(r => setTimeout(r, 250));"
+                    + "  }"
                     + "  if (!p) { window.__lockTestRes = 'NO_PLUGIN'; return; }"
                     + "  const afterBoot = await p.checkPinLockout();"
                     + "  let lockTriggered = null;"
@@ -435,6 +449,71 @@ public class SecureAuthInstrumentedTest {
                 }
                 assertEquals(WebSettings.LOAD_NO_CACHE, webView.getSettings().getCacheMode());
             });
+        }
+    }
+
+    @Test
+    public void secureAuthPlugin_reportsRealKeyInfoLevelAndExposesSafSaveDocument() throws Exception {
+        // 1. Verify SecureAuthPlugin exposes saveDocument (@PluginMethod) and handleSaveDocumentResult (@ActivityCallback)
+        Method saveDocMethod = SecureAuthPlugin.class.getDeclaredMethod("saveDocument", com.getcapacitor.PluginCall.class);
+        assertNotNull("saveDocument method must exist", saveDocMethod);
+        assertNotNull(
+            "saveDocument must be annotated with @PluginMethod",
+            saveDocMethod.getAnnotation(com.getcapacitor.PluginMethod.class)
+        );
+        Method callbackMethod = SecureAuthPlugin.class.getDeclaredMethod(
+            "handleSaveDocumentResult",
+            com.getcapacitor.PluginCall.class,
+            androidx.activity.result.ActivityResult.class
+        );
+        assertNotNull("handleSaveDocumentResult must exist", callbackMethod);
+        assertNotNull(
+            "handleSaveDocumentResult must be annotated with @ActivityCallback",
+            callbackMethod.getAnnotation(com.getcapacitor.annotation.ActivityCallback.class)
+        );
+
+        // 2. Verify getKeySecurityInfo (@PluginMethod) and inspectSecretKeySecurityLevel match real AndroidKeyStore KeyInfo
+        Method keySecMethod = SecureAuthPlugin.class.getDeclaredMethod("getKeySecurityInfo", com.getcapacitor.PluginCall.class);
+        assertNotNull(
+            "getKeySecurityInfo must be annotated with @PluginMethod",
+            keySecMethod.getAnnotation(com.getcapacitor.PluginMethod.class)
+        );
+
+        KeyStore ks = KeyStore.getInstance(ANDROID_KEYSTORE);
+        ks.load(null);
+        if (ks.containsAlias(TEST_HMAC_ALIAS)) {
+            ks.deleteEntry(TEST_HMAC_ALIAS);
+        }
+        try {
+            KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, ANDROID_KEYSTORE);
+            kg.init(
+                new KeyGenParameterSpec.Builder(TEST_HMAC_ALIAS, KeyProperties.PURPOSE_SIGN)
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .setKeySize(256)
+                    .build()
+            );
+            SecretKey key = kg.generateKey();
+
+            SecureAuthPlugin plugin = new SecureAuthPlugin();
+            Method inspectMethod = SecureAuthPlugin.class.getDeclaredMethod(
+                "inspectSecretKeySecurityLevel",
+                SecretKey.class,
+                boolean.class
+            );
+            inspectMethod.setAccessible(true);
+            String reported = (String) inspectMethod.invoke(plugin, key, false);
+            assertNotNull("Reported security level must not be null", reported);
+            assertTrue(
+                "Reported security level must be valid KeyInfo classification, got: " + reported,
+                "strongbox".equals(reported)
+                    || "tee".equals(reported)
+                    || "hardware_unknown".equals(reported)
+                    || "software".equals(reported)
+            );
+        } finally {
+            if (ks.containsAlias(TEST_HMAC_ALIAS)) {
+                ks.deleteEntry(TEST_HMAC_ALIAS);
+            }
         }
     }
 }

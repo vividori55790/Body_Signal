@@ -33,6 +33,9 @@ subprojects {
                 }
             }
         }
+        if (project.extensions.findByName('kotlin') != null) {
+            project.kotlin.jvmToolchain(21)
+        }
     }
 }
 

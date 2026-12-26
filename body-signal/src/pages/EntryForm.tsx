@@ -37,7 +37,6 @@ import {
   prioritizeConditionMedications,
 } from '../utils/medication';
 import {
-  compressAndStripExif,
   encryptDraftPhotos,
   loadEncryptedPhoto,
   deleteEncryptedPhoto,
@@ -49,6 +48,11 @@ import AddMedicationInline from '../components/AddMedicationInline';
 import PainLevelSelector from '../components/PainLevelSelector';
 import PhotoAttachmentField from '../components/PhotoAttachmentField';
 import TokenChipInput, { TokenSuggestion } from '../components/TokenChipInput';
+import {
+  saveEncryptedEntryDraft,
+  loadEncryptedEntryDraft,
+  clearEncryptedEntryDraft,
+} from '../utils/entryDraftVault';
 import { PageShell, SurfaceCard } from '../components/ui';
 
 const PAIN_QUALITIES = PQRST_CATALOG.quality.map((item) => item.ko);
@@ -323,6 +327,146 @@ export const EntryFormPage: React.FC = () => {
   const existingPhotoIdsByDataUrlRef = useRef<Map<string, string[]>>(new Map());
   const undecryptedPhotoIdsRef = useRef<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const hasExplicitInitialState = Boolean(location.state);
+  const draftHydratedRef = useRef(false);
+
+  // Restore session-scoped AES-GCM encrypted draft after short background/lock cycles (#3-B)
+  useEffect(() => {
+    if (isEditingLog || isEditingDiagnostic || hasExplicitInitialState) {
+      draftHydratedRef.current = true;
+      return;
+    }
+    let active = true;
+    loadEncryptedEntryDraft()
+      .then((restored) => {
+        if (!active) return;
+        if (restored) {
+          setMode(restored.mode);
+          if (restored.selectedConditionId) setSelectedConditionId(restored.selectedConditionId);
+          setUnassignedBodyPart(restored.unassignedBodyPart);
+          setNewLabel(restored.newLabel);
+          setNewBodyPart(restored.newBodyPart);
+          setNewOnsetDate(restored.newOnsetDate);
+          setNewDomain(restored.newDomain);
+          setNewTrackingMode(restored.newTrackingMode);
+          setDate(restored.date);
+          setIntensity(restored.intensity);
+          setMedicationTokens(restored.medicationTokens);
+          setSelectedMedIds(restored.selectedMedIds);
+          setNotes(restored.notes);
+          setSymptomCategory(restored.symptomCategory);
+          setFollowUpSymptomCodes(restored.followUpSymptomCodes);
+          setSelectedQualities(restored.selectedQualities);
+          setSelectedRadiation(restored.selectedRadiation);
+          setSelectedTriggers(restored.selectedTriggers);
+          setSelectedReliefs(restored.selectedReliefs);
+          setSelectedRedFlags(restored.selectedRedFlags);
+          setIncludeDiagnostic(restored.includeDiagnostic);
+          setDiagnosticOnly(restored.diagnosticOnly);
+          setRecordType(restored.recordType);
+          setDiagnosisDate(restored.diagnosisDate);
+          setDiagnosisName(restored.diagnosisName);
+          setHospitalName(restored.hospitalName);
+          setDepartment(restored.department);
+          setAmountKrw(restored.amountKrw);
+          setConsultNotes(restored.consultNotes);
+          setClaimDeadlineYears(restored.claimDeadlineYears);
+          if (
+            restored.selectedRadiation ||
+            restored.selectedTriggers.length > 0 ||
+            restored.selectedReliefs.length > 0 ||
+            restored.selectedRedFlags.length > 0
+          ) {
+            setShowAdvancedDetails(true);
+          }
+          showToast(
+            isEn ? 'Restored unsaved draft.' : '잠금 전 작성 중이던 임시 기록을 복원했습니다.',
+            { variant: 'info', durationMs: 2500 }
+          );
+        }
+      })
+      .finally(() => {
+        if (active) draftHydratedRef.current = true;
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Persist AES-GCM encrypted session draft on input change (400ms debounce, zero plaintext stored)
+  useEffect(() => {
+    if (isEditingLog || isEditingDiagnostic || !draftHydratedRef.current) return;
+    const timer = setTimeout(() => {
+      void saveEncryptedEntryDraft({
+        savedAt: Date.now(),
+        mode,
+        selectedConditionId,
+        unassignedBodyPart,
+        newLabel,
+        newBodyPart,
+        newOnsetDate,
+        newDomain,
+        newTrackingMode,
+        date,
+        intensity,
+        medicationTokens,
+        selectedMedIds,
+        notes,
+        symptomCategory,
+        followUpSymptomCodes,
+        selectedQualities,
+        selectedRadiation,
+        selectedTriggers,
+        selectedReliefs,
+        selectedRedFlags,
+        includeDiagnostic,
+        diagnosticOnly,
+        recordType,
+        diagnosisDate,
+        diagnosisName,
+        hospitalName,
+        department,
+        amountKrw,
+        consultNotes,
+        claimDeadlineYears,
+      });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [
+    isEditingLog,
+    isEditingDiagnostic,
+    mode,
+    selectedConditionId,
+    unassignedBodyPart,
+    newLabel,
+    newBodyPart,
+    newOnsetDate,
+    newDomain,
+    newTrackingMode,
+    date,
+    intensity,
+    medicationTokens,
+    selectedMedIds,
+    notes,
+    symptomCategory,
+    followUpSymptomCodes,
+    selectedQualities,
+    selectedRadiation,
+    selectedTriggers,
+    selectedReliefs,
+    selectedRedFlags,
+    includeDiagnostic,
+    diagnosticOnly,
+    recordType,
+    diagnosisDate,
+    diagnosisName,
+    hospitalName,
+    department,
+    amountKrw,
+    consultNotes,
+    claimDeadlineYears,
+  ]);
 
   // Pre-load decrypted encrypted photos when editing an existing diagnostic record
   useEffect(() => {
@@ -682,6 +826,7 @@ export const EntryFormPage: React.FC = () => {
 
       const success = await saveEntry(payload);
       if (success) {
+        clearEncryptedEntryDraft();
         if (!diagnosticOnly && selectedMedIds.length > 0) {
           void adjustMedicationStock(selectedMedIds, -1);
         }
@@ -1651,7 +1796,6 @@ export const EntryFormPage: React.FC = () => {
                 photos={draftPhotos}
                 onChange={setDraftPhotos}
                 onError={setError}
-                processFile={compressAndStripExif}
               />
             </div>
           )}

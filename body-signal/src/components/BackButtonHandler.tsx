@@ -5,6 +5,7 @@ import { useAcutePain } from '../context/AcutePainContext';
 import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { triggerHaptic } from '../utils/native';
+import { consumeTopModalBackHandler } from '../utils/modalBackStack';
 
 const DOUBLE_BACK_EXIT_WINDOW_MS = 2000;
 
@@ -81,6 +82,10 @@ export const BackButtonHandler: React.FC = () => {
     CapApp.addListener('backButton', ({ canGoBack }) => {
       if (isAcuteOpen) {
         closeAcute();
+        return;
+      }
+
+      if (consumeTopModalBackHandler()) {
         return;
       }
 

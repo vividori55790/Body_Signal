@@ -8,6 +8,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,6 +16,7 @@ import android.os.PersistableBundle;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyInfo;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
 import android.security.keystore.StrongBoxUnavailableException;
@@ -35,6 +37,7 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.SecureRandom;
@@ -46,6 +49,7 @@ import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
+import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
 
 @CapacitorPlugin(name = "SecureAuth")
@@ -85,6 +89,7 @@ public class SecureAuthPlugin extends Plugin {
     private static final long PIN_MAX_LOCKOUT_MS = 15 * 60_000L;
     private static final long HMAC_RATE_WINDOW_MS = 60_000L;
     private static final int HMAC_MAX_CALLS_PER_WINDOW = 40;
+    private static final int MAX_EXPORT_DOCUMENT_BYTES = 50 * 1024 * 1024;
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int GCM_TAG_BITS = 128;
 
@@ -92,6 +97,7 @@ public class SecureAuthPlugin extends Plugin {
     private Runnable pendingClipboardClear = null;
     private long hmacWindowStartElapsed = 0L;
     private int hmacWindowCallCount = 0;
+    private byte[] pendingExportBytes = null;
 
     private SharedPreferences getPrefs() {
         return getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -933,11 +939,17 @@ public class SecureAuthPlugin extends Plugin {
             inputBytes = decodeHexStrict(inputHex);
             tag = mac.doFinal(inputBytes);
             String hmacHex = encodeHexLower(tag);
+            String securityLevel = inspectSecretKeySecurityLevel(hmacKey, strongBoxOut[0]);
+            boolean realHardwareBacked =
+                "strongbox".equals(securityLevel)
+                    || "tee".equals(securityLevel)
+                    || "hardware_unknown".equals(securityLevel);
 
             JSObject ret = new JSObject();
             ret.put("hmacHex", hmacHex);
-            ret.put("hardwareBacked", true);
-            ret.put("strongBox", strongBoxOut[0]);
+            ret.put("hardwareBacked", realHardwareBacked);
+            ret.put("strongBox", "strongbox".equals(securityLevel));
+            ret.put("securityLevel", securityLevel);
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("AndroidKeyStore hardware HMAC error", e);
@@ -1283,5 +1295,183 @@ public class SecureAuthPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("success", true);
         call.resolve(ret);
+    }
+
+    /**
+     * Queries the actual AndroidKeyStore KeyInfo security level (StrongBox / TEE / Software)
+     * rather than assuming every AndroidKeyStore key is hardware-backed (e.g. software emulators).
+     */
+    @SuppressWarnings("deprecation")
+    private String inspectSecretKeySecurityLevel(SecretKey key, boolean hintedStrongBox) {
+        if (key == null) return "unknown";
+        try {
+            SecretKeyFactory factory = SecretKeyFactory.getInstance(key.getAlgorithm(), ANDROID_KEYSTORE);
+            KeyInfo keyInfo = (KeyInfo) factory.getKeySpec(key, KeyInfo.class);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                int level = keyInfo.getSecurityLevel();
+                if (level == KeyProperties.SECURITY_LEVEL_STRONGBOX) return "strongbox";
+                if (level == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT) return "tee";
+                if (level == KeyProperties.SECURITY_LEVEL_SOFTWARE) return "software";
+                if (level == KeyProperties.SECURITY_LEVEL_UNKNOWN_SECURE) return "hardware_unknown";
+                return "unknown";
+            }
+            if (keyInfo.isInsideSecureHardware()) {
+                return hintedStrongBox ? "strongbox" : "tee";
+            }
+            return "software";
+        } catch (Exception ignored) {
+            return "unknown";
+        }
+    }
+
+    @PluginMethod
+    public void getKeySecurityInfo(PluginCall call) {
+        try {
+            KeyStore ks = KeyStore.getInstance(ANDROID_KEYSTORE);
+            ks.load(null);
+            String alias = ks.containsAlias(VAULT_HMAC_KEY_ALIAS)
+                ? VAULT_HMAC_KEY_ALIAS
+                : (ks.containsAlias(DEVICE_KEY_ALIAS) ? DEVICE_KEY_ALIAS : null);
+            JSObject ret = new JSObject();
+            if (alias == null) {
+                ret.put("exists", false);
+                ret.put("securityLevel", "none");
+                ret.put("hardwareBacked", false);
+                call.resolve(ret);
+                return;
+            }
+            SecretKey key = ((KeyStore.SecretKeyEntry) ks.getEntry(alias, null)).getSecretKey();
+            boolean hintedStrongBox = getPrefs().getBoolean(PREF_VAULT_HMAC_STRONGBOX, false);
+            String level = inspectSecretKeySecurityLevel(key, hintedStrongBox);
+            boolean hwBacked =
+                "strongbox".equals(level)
+                    || "tee".equals(level)
+                    || "hardware_unknown".equals(level);
+            ret.put("exists", true);
+            ret.put("alias", alias);
+            ret.put("securityLevel", level);
+            ret.put("hardwareBacked", hwBacked);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Failed to inspect AndroidKeyStore KeyInfo", e);
+        }
+    }
+
+    /**
+     * Native Storage Access Framework (ACTION_CREATE_DOCUMENT) file saver so Android WebView
+     * exports (.age, .age.txt, .json, .csv) actually write to user-chosen storage without needing
+     * legacy storage permissions, and only report success after the OutputStream write completes.
+     */
+    @PluginMethod
+    public void saveDocument(PluginCall call) {
+        String rawName = call.getString("fileName", "body-signal-export.bin");
+        String safeName = rawName
+            .replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]", "_")
+            .replace("..", "_")
+            .trim();
+        if (safeName.isEmpty()) {
+            safeName = "body-signal-export.bin";
+        }
+        String mimeType = call.getString("mimeType", "application/octet-stream");
+        if (mimeType == null || mimeType.trim().isEmpty()) {
+            mimeType = "application/octet-stream";
+        }
+        String dataBase64 = call.getString("dataBase64");
+        if (dataBase64 == null) {
+            call.reject("Missing dataBase64 payload");
+            return;
+        }
+        byte[] decoded;
+        try {
+            decoded = Base64.decode(dataBase64, Base64.DEFAULT);
+        } catch (IllegalArgumentException e) {
+            call.reject("Invalid base64 payload", e);
+            return;
+        }
+        if (decoded.length > MAX_EXPORT_DOCUMENT_BYTES) {
+            Arrays.fill(decoded, (byte) 0);
+            call.reject("Export payload exceeds 50MB limit");
+            return;
+        }
+
+        synchronized (this) {
+            if (pendingExportBytes != null) {
+                Arrays.fill(pendingExportBytes, (byte) 0);
+            }
+            pendingExportBytes = decoded;
+        }
+
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mimeType);
+        intent.putExtra(Intent.EXTRA_TITLE, safeName);
+        startActivityForResult(call, intent, "handleSaveDocumentResult");
+    }
+
+    @ActivityCallback
+    private void handleSaveDocumentResult(PluginCall call, ActivityResult result) {
+        byte[] bytes;
+        synchronized (this) {
+            bytes = pendingExportBytes;
+            pendingExportBytes = null;
+        }
+        if (call == null) {
+            if (bytes != null) Arrays.fill(bytes, (byte) 0);
+            return;
+        }
+        try {
+            if (
+                result == null
+                    || result.getResultCode() != Activity.RESULT_OK
+                    || result.getData() == null
+                    || result.getData().getData() == null
+            ) {
+                JSObject ret = new JSObject();
+                ret.put("saved", false);
+                ret.put("cancelled", true);
+                ret.put("bytesWritten", 0);
+                call.resolve(ret);
+                return;
+            }
+            if (bytes == null) {
+                call.reject("Export buffer expired before write completed");
+                return;
+            }
+            Uri targetUri = result.getData().getData();
+            OutputStream out = null;
+            try {
+                try {
+                    out = getContext().getContentResolver().openOutputStream(targetUri, "wt");
+                } catch (Exception ignored) {
+                    out = getContext().getContentResolver().openOutputStream(targetUri);
+                }
+                if (out == null) {
+                    call.reject("Unable to open destination file stream");
+                    return;
+                }
+                out.write(bytes);
+                out.flush();
+            } finally {
+                if (out != null) {
+                    try {
+                        out.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+
+            JSObject ret = new JSObject();
+            ret.put("saved", true);
+            ret.put("cancelled", false);
+            ret.put("bytesWritten", bytes.length);
+            ret.put("uri", targetUri.toString());
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Failed to save document: " + e.getMessage(), e);
+        } finally {
+            if (bytes != null) {
+                Arrays.fill(bytes, (byte) 0);
+            }
+        }
     }
 }

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Camera, Image as ImageIcon, Loader2, X } from 'lucide-react';
+import { AlertCircle, Camera, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { compressAndStripExif } from '../utils/mediaStorage';
@@ -20,21 +20,30 @@ export const PhotoAttachmentField: React.FC<PhotoAttachmentFieldProps> = ({
   onChange,
   onError,
   maxPhotos = 50,
-  processFile = compressAndStripExif,
+  processFile,
 }) => {
   const { beginExternalPickerGrace, endExternalPickerGrace } = useAuth();
   const { resolvedLanguage } = useSettings();
   const isEn = resolvedLanguage === 'en';
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [localError, setLocalError] = useState('');
+
+  const reportError = (msg: string) => {
+    setLocalError(msg);
+    onError?.(msg);
+  };
+
+  const runProcessFile = (file: File) =>
+    processFile ? processFile(file) : compressAndStripExif(file, 1600, 0.82, resolvedLanguage);
 
   const handlePhotoFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
-    onError?.('');
+    reportError('');
 
     const remaining = Math.max(0, maxPhotos - photos.length);
     if (remaining === 0) {
-      onError?.(
+      reportError(
         isEn
           ? `Up to ${maxPhotos} photos can be attached per record.`
           : `한 기록당 최대 ${maxPhotos}장까지 첨부할 수 있습니다.`
@@ -51,7 +60,7 @@ export const PhotoAttachmentField: React.FC<PhotoAttachmentFieldProps> = ({
       const processed: string[] = [];
       for (let i = 0; i < filesToProcess.length; i += PHOTO_PROCESS_BATCH_SIZE) {
         const chunk = filesToProcess.slice(i, i + PHOTO_PROCESS_BATCH_SIZE);
-        const chunkResults = await Promise.all(chunk.map((f) => processFile(f)));
+        const chunkResults = await Promise.all(chunk.map((f) => runProcessFile(f)));
         processed.push(...chunkResults);
         setProgress({
           done: Math.min(filesToProcess.length, processed.length),
@@ -61,14 +70,14 @@ export const PhotoAttachmentField: React.FC<PhotoAttachmentFieldProps> = ({
 
       onChange([...photos, ...processed].slice(0, maxPhotos));
       if (truncated) {
-        onError?.(
+        reportError(
           isEn
             ? `Max ${maxPhotos} photos allowed. Added first ${processed.length}.`
             : `최대 ${maxPhotos}장까지 첨부 가능해 앞 ${processed.length}장만 추가되었습니다.`
         );
       }
     } catch (err: unknown) {
-      onError?.(getErrorMessage(err, isEn ? 'Failed to process photos.' : '사진을 처리할 수 없습니다.'));
+      reportError(getErrorMessage(err, isEn ? 'Failed to process photos.' : '사진을 처리할 수 없습니다.'));
     } finally {
       endExternalPickerGrace();
       setProgress(null);
@@ -114,6 +123,15 @@ export const PhotoAttachmentField: React.FC<PhotoAttachmentFieldProps> = ({
           />
         </label>
       </div>
+      {localError && (
+        <div
+          role="alert"
+          className="mt-2 flex items-start gap-1.5 rounded-xl border border-rose-300/80 dark:border-rose-800/80 bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-[11px] font-bold text-rose-700 dark:text-rose-300"
+        >
+          <AlertCircle size={14} className="shrink-0 mt-0.5" />
+          <span>{localError}</span>
+        </div>
+      )}
       {progress && (
         <div className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-teal-600 dark:text-teal-400">
           <Loader2 size={13} className="animate-spin" />

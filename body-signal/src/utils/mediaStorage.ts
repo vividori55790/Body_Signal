@@ -129,25 +129,45 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png'
 export function compressAndStripExif(
   file: File,
   maxDim = 1600,
-  quality = 0.82
+  quality = 0.82,
+  locale: string = 'ko'
 ): Promise<string> {
+  const isEn = locale === 'en';
   return new Promise((resolve, reject) => {
     if (!file || typeof file.size !== 'number' || file.size <= 0) {
-      reject(new Error('유효한 이미지 파일이 아닙니다.'));
+      reject(new Error(isEn ? 'Not a valid image file.' : '유효한 이미지 파일이 아닙니다.'));
       return;
     }
     if (file.size > MAX_IMAGE_FILE_BYTES) {
-      reject(new Error('이미지 크기가 허용 한도(20MB)를 초과했습니다.'));
+      reject(
+        new Error(
+          isEn
+            ? 'Image file size exceeds the 20 MB limit.'
+            : '이미지 크기가 허용 한도(20MB)를 초과했습니다.'
+        )
+      );
       return;
     }
     const mime = (file.type || '').toLowerCase();
     if (mime && !ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
-      reject(new Error('허용되지 않은 이미지 형식입니다. JPEG, PNG, WebP만 지원합니다.'));
+      reject(
+        new Error(
+          isEn
+            ? 'Unsupported image format. Only JPEG, PNG, and WebP are supported.'
+            : '허용되지 않은 이미지 형식입니다. JPEG, PNG, WebP만 지원합니다.'
+        )
+      );
       return;
     }
     const lowerName = (file.name || '').toLowerCase();
     if (lowerName.endsWith('.svg') || lowerName.endsWith('.svgz')) {
-      reject(new Error('SVG 이미지는 보안상 첨부할 수 없습니다.'));
+      reject(
+        new Error(
+          isEn
+            ? 'SVG images cannot be attached for security reasons.'
+            : 'SVG 이미지는 보안상 첨부할 수 없습니다.'
+        )
+      );
       return;
     }
 
@@ -164,7 +184,7 @@ export function compressAndStripExif(
       const img = new Image();
       img.onerror = () => {
         cleanupUrl(objectUrl);
-        reject(new Error('유효한 이미지 형식이 아닙니다.'));
+        reject(new Error(isEn ? 'Not a valid image format.' : '유효한 이미지 형식이 아닙니다.'));
       };
       img.onload = () => {
         try {
@@ -172,7 +192,13 @@ export function compressAndStripExif(
           const naturalH = img.naturalHeight || img.height;
           if (!naturalW || !naturalH || naturalW * naturalH > MAX_IMAGE_DECODED_PIXELS) {
             cleanupUrl(objectUrl);
-            reject(new Error('이미지 해상도가 허용 한도(40MP)를 초과했습니다.'));
+            reject(
+              new Error(
+                isEn
+                  ? 'Image resolution exceeds the 40 MP limit.'
+                  : '이미지 해상도가 허용 한도(40MP)를 초과했습니다.'
+              )
+            );
             return;
           }
           let width = naturalW;
@@ -189,7 +215,13 @@ export function compressAndStripExif(
           const ctx = canvas.getContext('2d');
           if (!ctx) {
             cleanupUrl(objectUrl);
-            reject(new Error('이미지 캔버스 컨텍스트를 생성할 수 없습니다.'));
+            reject(
+              new Error(
+                isEn
+                  ? 'Unable to create image canvas context.'
+                  : '이미지 캔버스 컨텍스트를 생성할 수 없습니다.'
+              )
+            );
             return;
           }
           ctx.drawImage(img, 0, 0, width, height);
@@ -211,7 +243,8 @@ export function compressAndStripExif(
     }
 
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('이미지 파일을 읽을 수 없습니다.'));
+    reader.onerror = () =>
+      reject(new Error(isEn ? 'Unable to read image file.' : '이미지 파일을 읽을 수 없습니다.'));
     reader.onload = () => decodeImageFromSrc(String(reader.result), null);
     reader.readAsDataURL(file);
   });

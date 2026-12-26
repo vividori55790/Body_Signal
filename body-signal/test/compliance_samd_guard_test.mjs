@@ -266,6 +266,24 @@ const checks = [
       assert.match(koFullDesc, /AI 활용 개발 및 보안 검증 고지/);
       assert.match(koFullDesc, /하드웨어 TEE · OS 격리 솔루션/);
       assert.ok(koFullDesc.length <= 4000, `ko-KR full_description exceeds 4000 chars (${koFullDesc.length})`);
+
+      // v3.0.8 F-Droid review fixes invariants
+      assert.match(secureAuthJava, /public void saveDocument/);
+      assert.match(secureAuthJava, /Intent\.ACTION_CREATE_DOCUMENT/);
+      assert.match(secureAuthJava, /public void getKeySecurityInfo/);
+      assert.match(secureAuthJava, /KeyInfo/);
+      const settingsCheck = readApp('src/pages/Settings.tsx');
+      assert.match(settingsCheck, /saveExportedFile/);
+      assert.match(settingsCheck, /getKeySecurityInfo/);
+      assert.match(settingsCheck, /Verify PIN & Restore/);
+      assert.match(settingsCheck, /age Standard/);
+      const backHandlerSrc = readApp('src/components/BackButtonHandler.tsx');
+      assert.match(backHandlerSrc, /consumeTopModalBackHandler/);
+      const lockScreenSrc = readApp('src/components/LockScreen.tsx');
+      assert.match(lockScreenSrc, /XXXXX-XXXXX/);
+      assert.doesNotMatch(lockScreenSrc, /[^X]XXXX-XXXX[^X]/);
+      const draftVaultSrc = readApp('src/utils/entryDraftVault.ts');
+      assert.match(draftVaultSrc, /ENTRY_DRAFT_AAD/);
     },
   },
 ];

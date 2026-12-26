@@ -1,0 +1,4 @@
+v3.0.8
+- Fixed Android backup (age/JSON) & CSV export via native Storage Access Framework (ACTION_CREATE_DOCUMENT) so files actually save and only report success after write completion.
+- Hardware Back closes open modals/lightboxes first; unsaved EntryForm drafts persist AES-GCM-256 encrypted across lock cycles.
+- Report real AndroidKeyStore KeyInfo security level (StrongBox/TEE/Software), localize export tabs & photo errors inline, fix Restore button & 2FA recovery hint (XXXXX-XXXXX).

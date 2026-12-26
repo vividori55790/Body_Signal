@@ -132,8 +132,8 @@ export const LockScreen: React.FC<LockScreenProps> = ({ introSplash = false }) =
             </h1>
             <p className="mt-1.5 text-fluid-meta text-slate-300 leading-relaxed">
               {isEn
-                ? 'Enter the 6-digit code from your authenticator app (e.g., Aegis) or a one-time recovery code (XXXX-XXXX).'
-                : '인증 앱(Aegis 등)의 6자리 코드 또는 일회용 복구 코드(`XXXX-XXXX`)를 입력하세요.'}
+                ? 'Enter the 6-digit code from your authenticator app (e.g., Aegis) or a one-time recovery code (XXXXX-XXXXX).'
+                : '인증 앱(Aegis 등)의 6자리 코드 또는 일회용 복구 코드(`XXXXX-XXXXX`)를 입력하세요.'}
             </p>
           </div>
 

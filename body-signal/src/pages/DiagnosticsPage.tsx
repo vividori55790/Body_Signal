@@ -27,8 +27,8 @@ import { getErrorMessage } from '../utils/errors';
 import { DiagnosticRecord, DiagnosticRecordType } from '../types/health';
 import { resolveDiagnosticsDraft } from '../types/draft';
 import { calculateInsuranceClaimStatus } from '../utils/insurance';
+import { useModalBackHandler } from '../utils/modalBackStack';
 import {
-  compressAndStripExif,
   encryptDraftPhotos,
   saveEncryptedPhoto,
   loadEncryptedPhoto,
@@ -94,6 +94,9 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
     index: number;
     title: string;
   } | null>(null);
+
+  useModalBackHandler(isFormOpen, () => setIsFormOpen(false));
+  useModalBackHandler(Boolean(lightboxState), () => setLightboxState(null));
 
   const INITIAL_PREVIEW_PHOTOS = 4;
   const DECRYPT_BATCH_SIZE = 4;
@@ -898,7 +901,6 @@ export const DiagnosticsPage: React.FC<{ embedded?: boolean }> = ({ embedded = f
               photos={draftPhotos}
               onChange={setDraftPhotos}
               onError={setFormError}
-              processFile={compressAndStripExif}
             />
 
             <div>

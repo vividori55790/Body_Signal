@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ShieldCheck, Lock, Award, HeartPulse, Info, X, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { triggerHaptic } from '../utils/native';
 import { SettingsContext } from '../context/SettingsContext';
+import { useModalBackHandler } from '../utils/modalBackStack';
 
 export const TrustBadge: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const settingsCtx = useContext(SettingsContext);
@@ -31,6 +32,8 @@ export const TrustBadge: React.FC<{ compact?: boolean }> = ({ compact = false })
     triggerHaptic();
     setIsOpen(false);
   };
+
+  useModalBackHandler(isOpen, handleClose);
 
   const modalContent = isOpen ? (
     <div

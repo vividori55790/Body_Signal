@@ -230,9 +230,12 @@ const tests = [
       const diagPage = read('src/pages/DiagnosticsPage.tsx');
       assert.match(diagPage, /setViewMode\('grid'\)/);
       assert.match(diagPage, /setViewMode\('feed'\)/);
-      assert.match(diagPage, /compressAndStripExif/);
+      assert.match(diagPage, /PhotoAttachmentField/);
       assert.match(diagPage, /saveEncryptedPhoto/);
       assert.match(diagPage, /deleteDiagnosticRecord/);
+
+      const photoFieldSrc = read('src/components/PhotoAttachmentField.tsx');
+      assert.match(photoFieldSrc, /compressAndStripExif/);
 
       const mediaSrc = read('src/utils/mediaStorage.ts');
       assert.match(mediaSrc, /encryptWithPin/);
