@@ -14,6 +14,7 @@ export interface DeleteAuthRequest {
   confirmLabel?: string;
   biometricLabel?: string;
   pinLabel?: string;
+  pinModalTitle?: string;
   onAuthorized: () => Promise<void> | void;
 }
 
@@ -219,7 +220,10 @@ export function useAuthorizedDelete() {
         secretMode={secretMode}
         cancellable={true}
         expectedLength={pinLengthHint}
-        title={isEn ? 'Verify PIN to Delete' : '삭제 본인 확인 (PIN)'}
+        title={
+          pendingRequest?.pinModalTitle ||
+          (isEn ? 'Verify PIN to Delete' : '삭제 본인 확인 (PIN)')
+        }
         subtitle={
           authError ||
           pendingRequest?.description ||

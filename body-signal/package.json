@@ -1,7 +1,7 @@
 {
   "name": "body-signal",
   "private": true,
-  "version": "3.0.8",
+  "version": "3.0.9",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/patch-capacitor-android.mjs",

@@ -25,6 +25,7 @@ import {
   VaultSecretMode,
 } from '../utils/storage';
 import SecureAuth, { isNativeAndroidSecureAuth } from '../utils/secureAuthBridge';
+import { computeEndedExternalPickerGraceUntil } from '../utils/fileExport';
 import {
   checkBiometricAvailability,
   getBiometricMeta,
@@ -147,7 +148,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const endExternalPickerGrace = useCallback(() => {
-    externalPickerGraceUntilRef.current = null;
+    externalPickerGraceUntilRef.current = computeEndedExternalPickerGraceUntil(
+      externalPickerGraceUntilRef.current,
+      Date.now(),
+      document.hidden || backgroundTimeRef.current !== null
+    );
   }, []);
 
   useEffect(() => {

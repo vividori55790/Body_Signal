@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { bytesToBase64 } from '../fileExport';
+import { bytesToBase64, computeEndedExternalPickerGraceUntil } from '../fileExport';
 import {
   pushModalBackHandler,
   consumeTopModalBackHandler,
@@ -121,5 +121,29 @@ describe('v3.0.8 F-Droid Review Fixes', () => {
     const hugeBytes = new Uint8Array(20 * 1024 * 1024 + 10);
     const hugeFile = new File([hugeBytes], 'huge.jpg', { type: 'image/jpeg' });
     await expect(compressAndStripExif(hugeFile, 1600, 0.82, 'en')).rejects.toThrow(/20 MB limit/i);
+  });
+
+  it('computeEndedExternalPickerGraceUntil preserves short handoff when Android ActivityResult beats visibilitychange', () => {
+    const start = 1_700_000_000_000;
+    const graceUntil = start + 90_000;
+    const nowAfterSave = start + 5_000;
+
+    // 1. ActivityResult returns while still awaiting visibilitychange/onAppForeground:
+    //    clamps remaining 85s grace down to a brief 2.5s handoff so onAppForeground stays unlocked.
+    const handoff = computeEndedExternalPickerGraceUntil(graceUntil, nowAfterSave, true);
+    expect(handoff).toBe(nowAfterSave + 2_500);
+    expect(handoff! > nowAfterSave + 200).toBe(true);
+
+    // 2. If user stayed in picker beyond 90s cap, handoff MUST NOT extend the expired deadline.
+    const nowAfterTimeout = start + 95_000;
+    const expired = computeEndedExternalPickerGraceUntil(graceUntil, nowAfterTimeout, true);
+    expect(expired).toBe(graceUntil);
+    expect(expired! < nowAfterTimeout).toBe(true);
+
+    // 3. If app never backgrounded (e.g. validation error before picker launch), clear immediately.
+    expect(computeEndedExternalPickerGraceUntil(graceUntil, nowAfterSave, false)).toBeNull();
+
+    // 4. Already consumed by onAppForeground -> remains null.
+    expect(computeEndedExternalPickerGraceUntil(null, nowAfterSave, true)).toBeNull();
   });
 });

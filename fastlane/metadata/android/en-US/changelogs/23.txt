@@ -1,0 +1,2 @@
+- Fix Android auto-lock race after saving or canceling native SAF exports (preserve brief foreground-return handoff until visibilitychange/appStateChange consumes grace, without extending the 90s cap).
+- Display contextual PIN modal titles ("Verify PIN to Restore" and "Verify PIN to Reset") instead of "Verify PIN to Delete" during backup restore and app reset flows.

@@ -23,6 +23,31 @@ export interface SaveExportedFileResult {
   uri?: string;
 }
 
+export const EXTERNAL_PICKER_RETURN_HANDOFF_MS = 2_500;
+
+/**
+ * Computes the updated external-picker grace deadline when a native picker/SAF
+ * ActivityResult returns.
+ * - On Android, ActivityResult often fires BEFORE visibilitychange/appStateChange
+ *   triggers onAppForeground(). Clearing grace to null immediately caused the app
+ *   to lock right after saving or canceling a backup.
+ * - If the app is still backgrounded / awaiting foreground return, clamp the active
+ *   grace window to a short handoff (2.5s) without ever extending an expired deadline,
+ *   so onAppForeground() consumes and clears it cleanly.
+ * - If the app never backgrounded (e.g., validation error before picker launch),
+ *   clear immediately to null.
+ */
+export function computeEndedExternalPickerGraceUntil(
+  currentGraceUntil: number | null,
+  nowMs: number,
+  isAwaitingForegroundReturn: boolean,
+  handoffMs = EXTERNAL_PICKER_RETURN_HANDOFF_MS
+): number | null {
+  if (!currentGraceUntil) return null;
+  if (!isAwaitingForegroundReturn) return null;
+  return Math.min(currentGraceUntil, nowMs + handoffMs);
+}
+
 export function bytesToBase64(bytes: Uint8Array): string {
   const CHUNK_SIZE = 0x8000;
   const parts: string[] = [];

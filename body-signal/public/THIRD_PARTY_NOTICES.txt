@@ -2,7 +2,7 @@
 BODY SIGNAL (BIGNAL) — OPEN SOURCE LICENSES & THIRD-PARTY NOTICES
 ================================================================================
 Application: Body Signal (com.bodysignal.app)
-Version: 3.0.8
+Version: 3.0.9
 Application License: GNU General Public License v3.0 only (GPL-3.0-only)
 Corresponding Source (GPLv3 Section 6): https://github.com/vividori55790/Body_Signal
 

@@ -652,6 +652,7 @@ export const SettingsPage: React.FC = () => {
       confirmLabel: isEn ? 'Restore Backup' : '백업 복원',
       biometricLabel: isEn ? 'Verify with Biometrics & Restore' : '지문/생체인증 후 복원',
       pinLabel: isEn ? 'Verify PIN & Restore' : '앱 PIN 확인 후 복원',
+      pinModalTitle: isEn ? 'Verify PIN to Restore' : '복원 본인 확인 (PIN)',
       onAuthorized: async () => {
         try {
           triggerHaptic();
@@ -673,6 +674,10 @@ export const SettingsPage: React.FC = () => {
     requestAuthorizedDelete({
       title: t('resetApp'),
       description: t('resetConfirmPrompt'),
+      confirmLabel: isEn ? 'Reset App Data' : '앱 데이터 초기화',
+      biometricLabel: isEn ? 'Verify with Biometrics & Reset' : '지문/생체인증 후 초기화',
+      pinLabel: isEn ? 'Verify PIN & Reset' : '앱 PIN 확인 후 초기화',
+      pinModalTitle: isEn ? 'Verify PIN to Reset' : '초기화 본인 확인 (PIN)',
       onAuthorized: async () => {
         clearEncryptedEntryDraft();
         await resetData();
@@ -2517,7 +2522,7 @@ export const SettingsPage: React.FC = () => {
         <div>
           <span className="ui-pill min-h-[1.75rem] text-slate-500 dark:text-slate-400">
             <Shield size={12} className="text-semantic-accent" />
-            Body Signal Mobile v3.0.8 (Encrypted)
+            Body Signal Mobile v3.0.9 (Encrypted)
           </span>
         </div>
       </div>
